@@ -7,7 +7,7 @@ You are generating a Pester unit test file for **one** function in the Omnicit.P
 **Target function:** `${input:functionName}`
 *(Example: `Get-OPIMDirectoryRole`, `Enable-OPIMDirectoryRole`, `Disable-OPIMAzureRole`)*
 
-**Authority:** [CLAUDE.md](../../CLAUDE.md), section "Testing Conventions", owns every test rule for this repository; read it first. Where this prompt and that section differ, the section wins.
+**Authority:** [CLAUDE.md](../../CLAUDE.md), section "Testing Conventions", and [docs/development/testing.md](../../docs/development/testing.md), which holds that section in full, own every test rule for this repository; read both first. Where this prompt and they differ, they win.
 
 ---
 
