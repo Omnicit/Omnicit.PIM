@@ -1,7 +1,8 @@
 # Contributing to Omnicit.PIM
 
-This is a short pointer, not a restatement. The full rules live in
-[`CLAUDE.md`](../CLAUDE.md) at the repository root -- read it before your first PR. Below are the
+This is a short pointer, not a restatement. The rules live in [`CLAUDE.md`](../CLAUDE.md) at the
+repository root, with the detail in [`docs/development/`](../docs/development/) -- read
+`CLAUDE.md` before your first PR. Below are the
 rules an outside contributor is most likely to trip over.
 
 ## First clone
@@ -91,5 +92,5 @@ If that fails with `Requested value 'V2' was not found` (a PSResourceGet compati
 ## Everything else
 
 Error handling, the Graph transport wrapper, authentication, argument completion, and the
-CHANGELOG/version mechanics each have their own rules in `CLAUDE.md`. Read the section that
-matches what you are touching before you touch it.
+CHANGELOG/version mechanics each have their own rules in `docs/development/`; the table at the top
+of `CLAUDE.md` says which file covers what. Read it before you touch that area.

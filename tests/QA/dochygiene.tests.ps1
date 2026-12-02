@@ -1645,22 +1645,23 @@ Describe 'Documentation hygiene' -Tags 'DocHygiene' {
             Should -Be 0 -Because ('the placeholder register must agree with itself: no overlapping rows, no repeated slot description, exactly one FREE row per table, an Allocate sentence that names those FREE starts, and nothing taken at or above a FREE start except the named outliers. Fix the register: {0}' -f ($Findings -join '; '))
     }
 
-    It 'Should register every placeholder used in source/, tests/, README.md and CHANGELOG.md' {
+    It 'Should register every placeholder used in source/, tests/, docs/development/, README.md and CHANGELOG.md' {
         if ($script:DocHygieneSkipReason) {
             Set-ItResult -Skipped -Because $script:DocHygieneSkipReason
             return
         }
 
-        # The register's GLOBAL rule covers exactly these four places: the two code trees and the
-        # two published root files. This repository has no docs/examples/ or docs/development/, the
-        # other trees Omnicit.EntraRBAC's gate reads here. A live-verification checklist numbers its
+        # The register's GLOBAL rule covers exactly these five places: the two code trees, the
+        # development rules under docs/development/ (split out of CLAUDE.md, as in
+        # Omnicit.EntraRBAC, whose gate reads that tree here too) and the two published root files.
+        # This repository has no docs/examples/. A live-verification checklist numbers its
         # placeholders per file, from 01, so the same placeholder there means a different object in
         # each checklist and is not the register's to allocate.
-        $UsageScopePattern = '^((source|tests)/|README\.md$|CHANGELOG\.md$)'
+        $UsageScopePattern = '^((source|tests|docs/development)/|README\.md$|CHANGELOG\.md$)'
         $Used = @($script:DocHygieneFiles | Where-Object { $_.RelativePath -match $UsageScopePattern })
 
-        # Emptiness and narrowing guards: every one of the four places must still be read.
-        foreach ($Tree in 'source/', 'tests/', 'README.md', 'CHANGELOG.md') {
+        # Emptiness and narrowing guards: every one of the five places must still be read.
+        foreach ($Tree in 'source/', 'tests/', 'docs/development/', 'README.md', 'CHANGELOG.md') {
             @($Used | Where-Object { $_.RelativePath.StartsWith($Tree) }).Count |
                 Should -BeGreaterThan 0 -Because ('this check must read at least one tracked file at {0}; zero means its scope narrowed and that place went unchecked' -f $Tree)
         }
