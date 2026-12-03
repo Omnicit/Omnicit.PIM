@@ -20,6 +20,8 @@ permanent assignment.
   sent; a name held only permanently is reported as such. Piping a listing into a `Disable-` cmdlet
   therefore deactivates the activations and leaves the rest. Tab completion for the `Disable-`
   cmdlets offers activations only.
+- `Install-OPIMConfiguration` and `Set-OPIMConfiguration` do not store a permanent assignment piped
+  from `-Activated`: it is skipped with a warning, as `pim` has nothing to activate for it.
 - A permanent assignment does not count as already active: `Enable-` cmdlets still request the
   activation of an eligibility you also hold permanently, as before.
 - Listing a role by name returns every active row of it, an activation and a permanent assignment of

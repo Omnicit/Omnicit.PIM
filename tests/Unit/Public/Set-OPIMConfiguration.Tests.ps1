@@ -320,6 +320,20 @@ Describe 'Set-OPIMConfiguration' {
             $script:writtenContent | Should -Match ("AzureRoles\s+=\s+@\(" + [regex]::Escape("'$Expected'") + "\)")
         }
 
+        It 'skips a permanent assignment from -Activated with a warning, and stores the other piped objects (portal parity)' {
+            $Permanent = [PSCustomObject]@{
+                Name = 'az-perm-007'; AssignmentType = 'Assigned'; LinkedRoleEligibilityScheduleId = $null
+                RoleDefinitionId = '/providers/Microsoft.Authorization/roleDefinitions/role-def-az-007'
+                RoleDefinitionDisplayName = 'Monitoring Reader'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'ProdSub'
+            }
+            $Permanent.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
+            $Permanent, $script:azOther | Set-OPIMConfiguration -TenantAlias 'contoso' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue -WarningVariable Warns -WarningAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            @($Warns).Count | Should -Be 1
+            "$($Warns[0])" | Should -BeLike 'Monitoring Reader*is a permanent assignment, not an activation, so it is not stored: pim has nothing to activate for it.'
+            $script:writtenContent | Should -Match "AzureRoles\s+=\s+@\('elig-az-003'\)"
+        }
+
         It 'stores the key once when the eligible role and its active instance are piped' {
             $script:azEligible, $script:azActive | Set-OPIMConfiguration -TenantAlias 'contoso' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
             $Errs.Count | Should -Be 0
