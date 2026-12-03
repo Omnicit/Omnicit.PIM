@@ -72,6 +72,10 @@ Describe 'Enable-OPIMAzureRole' {
                 RoleDefinitionDisplayName = $RoleName
             }
             $TypeName = if ($Active) { 'Omnicit.PIM.AzureAssignmentScheduleInstance' } else { 'Omnicit.PIM.AzureEligibilitySchedule' }
+            if ($Active) {
+                # An active row carries its assignment type, as the converter makes it: an activation.
+                $Post | Add-Member -NotePropertyName AssignmentType -NotePropertyValue 'Activated'
+            }
             $Post.PSObject.TypeNames.Insert(0, $TypeName)
             $Post
         }

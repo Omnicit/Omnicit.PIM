@@ -21,8 +21,10 @@ class DirectoryActivatedRoleCompleter : IArgumentCompleter {
             & ([scriptblock]::Create('Set-OPIMCompletionState -InProgress $true'))
             Write-Progress -Id 51806 -Activity 'Get Activated Directory Roles' -Status 'Fetching from Azure' -PercentComplete 1
             # -WarningAction SilentlyContinue: a scope that cannot be read is a warning of the listing,
-            # which tab completion must not print into the prompt.
-            $Listed = @(& ([scriptblock]::Create('Get-OPIMDirectoryRole -Activated -WarningAction SilentlyContinue')))
+            # which tab completion must not print into the prompt. Only what Disable- can deactivate is
+            # offered: the listing stamps CanDeactivate (Test-OPIMSelfDeactivatable) on every active row,
+            # and a permanent assignment carries $false.
+            $Listed = @(& ([scriptblock]::Create('Get-OPIMDirectoryRole -Activated -WarningAction SilentlyContinue | Where-Object CanDeactivate')))
             [List[CompletionResult]]$Result = @(
                 Get-OPIMCompletionText -Pillar Directory -InputObject $Listed -WordToComplete $WordToComplete `
                     -FakeBoundParameters $FakeBoundParameters -CommandName $CommandName

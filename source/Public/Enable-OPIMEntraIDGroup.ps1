@@ -184,7 +184,9 @@ function Enable-OPIMEntraIDGroup {
             if ($ActiveReadFailed) { continue }
             if ($null -eq $ActivePosts) {
                 try {
-                    $ActivePosts = @(Get-OPIMEntraIDGroup -Activated -ErrorAction Stop)
+                    # Only an activation counts: -Activated lists permanent assignments too, which no new
+                    # request could end (Test-OPIMSelfDeactivatable).
+                    $ActivePosts = @(Get-OPIMEntraIDGroup -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                 } catch {
                     Remove-OPIMErrorRecord -Record $PSItem
                     $PSCmdlet.WriteError($PSItem)

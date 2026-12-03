@@ -203,7 +203,10 @@ function Enable-OPIMAzureRole {
             if ($ActiveReadFailed) { continue }
             if ($null -eq $ActivePosts) {
                 try {
-                    $ActivePosts = @(Get-OPIMAzureRole -Activated -ErrorAction Stop)
+                    # Only an activation counts: -Activated lists permanent assignments too, and one of
+                    # those -- or the Assigned row ARM shows for minutes after a revocation -- is no
+                    # activation that a new request could end (Test-OPIMSelfDeactivatable).
+                    $ActivePosts = @(Get-OPIMAzureRole -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                 } catch {
                     Remove-OPIMErrorRecord -Record $PSItem
                     $PSCmdlet.WriteError($PSItem)
@@ -298,6 +301,7 @@ function Enable-OPIMAzureRole {
                     # no request, and a list that cannot be read is no proof that nothing is active (OPIM-39).
                     try {
                         $StillActive = @(Get-OPIMAzureRole -Activated -ErrorAction Stop | Where-Object {
+                                (Test-OPIMSelfDeactivatable -InputObject $_) -and
                                 [string]::Equals($_.RoleDefinitionId, $Role.RoleDefinitionId, [System.StringComparison]::OrdinalIgnoreCase) -and
                                 [string]::Equals($_.ScopeId, $Role.ScopeId, [System.StringComparison]::OrdinalIgnoreCase)
                             })
