@@ -33,6 +33,22 @@ All format and type definitions are consolidated into two files:
 | `Omnicit.PIM.GroupCombinedSchedule` | `Get-OPIMEntraIDGroup -All` |
 | `Omnicit.PIM.TenantConfiguration` | `Get-OPIMConfiguration` |
 
+## Portal columns
+
+The eligibility, active and combined views of the three pillars show the columns of the PIM portal's
+**My roles** tabs, not the principal (the portal shows none):
+
+| Pillar | Eligible | Active (and `-All`, after `Status`) |
+|---|---|---|
+| Microsoft Entra roles | Role, Scope, Membership, End time | Role, Scope, Membership, State, End time |
+| Groups | Group, Role (Member or Owner), Membership, End time | Group, Role, Membership, State, End time |
+| Azure resources | Role, Resource, Resource type, Membership, Condition, End time | the same, with State before End time |
+
+`Membership`, `State`, `EndTime`, and on Azure rows `ResourceType` and `ViaGroup`, are ScriptProperties of
+`Omnicit.PIM.Types.ps1xml`; `End time` shows `Permanent` where `EndTime` is `$null`. The portal's Group
+type column is left out: no read under the module's fixed Graph scopes returns it. Every other property
+stays on the object (`Format-List *`).
+
 ## Adding a new type
 
 1. Add a `<View>` element to `Omnicit.PIM.Format.ps1xml`.
