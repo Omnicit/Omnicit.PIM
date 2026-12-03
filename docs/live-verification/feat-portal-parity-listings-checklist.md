@@ -51,9 +51,11 @@ Privacy Reader at the root and Reader on `opim-s3-rg2`. The prerequisite script 
 - **The completers' filter and the tab completion of a role held both ways** are proven by the
   mocked tests in `tests/Unit/Classes/ArgumentCompleters.Tests.ps1`; check 3.3 shows only that
   nothing permanent is offered.
-- **`Disable-OPIMMyRole` and the `Enable-` cmdlets' already-active check with a permanent row** are
-  proven in `tests/Unit/Public/Disable-OPIMMyRole.Tests.ps1` and the three `Enable-*` test files; the
-  piped `Disable-` checks below run the same predicate.
+- **The `Enable-` cmdlets' already-active check with a permanent row**, and `Disable-OPIMMyRole`
+  with a configured alias, are proven in the three `Enable-*` test files and
+  `tests/Unit/Public/Disable-OPIMMyRole.Tests.ps1`; section 4 runs `unpim -AllActivated` live.
+- **`Install-`/`Set-OPIMConfiguration` skipping a permanent row** is proven in their test files; it
+  writes only to the local tenant map.
 - **The Group type column of the portal** is not implemented: it is not readable under the module's
   fixed Graph scopes. That was measured before the change (`$expand=group($select=...)` refused with
   `InvalidFilter`, `v1.0/groups/{id}` refused, `me/transitiveMemberOf` rows empty) and is recorded in
@@ -65,6 +67,12 @@ The test user's credentials live in the operator's SecretStore, outside the repo
 operator's OpimLive harness signs the module in with `-DeviceCode` and completes the code in a
 browser as the test user. The prerequisite script, run as the dedicated app identity, created the
 fixture on 2026-12-03 and was planned with `-WhatIf` first.
+
+**How the checks were run.** The harness's scripts (kept with the operator's notes, outside the
+repository) ran the module calls of each block below, in four sessions: A (17:13, checks 1.1 to
+3.3), B (17:26, check 3.4), T (17:34, check T.1) and C (17:39 and 17:45, section 4, on the build
+of the clean branch head that S.1 records). Each session began with the harness's sign-in, which
+prints the lines of check 0.1. The result lines record what those scripts printed.
 
 ### S.1. Find the build under test and tie it to the branch head
 
@@ -85,10 +93,12 @@ if ($LASTEXITCODE -ne 0) { throw "git status exited with $LASTEXITCODE, so the w
 committed: True`; `Tracked changes in the working tree: 0`.
 **Failure looks like:** `False` or a tracked change -- build again before any check below.
 
-Result: run 2026-12-03 17:13 against the build of the head "show the listings with the portal's
-columns", version folder `0.8.0`, built after that commit. The working tree then held the
-uncommitted documentation of this branch (README, CHANGELOG, about topic, development docs) and
-nothing under `source/` that the build did not contain.
+Result: at 17:39 (session C), `Branch head: feat: store no permanent assignment in the tenant
+map`, `Built version folder: 0.8.0`, `Built after the branch head was committed: True`, `Tracked
+changes in the working tree: 0`. Sessions A, B and T ran at 17:13 to 17:34 on an earlier build
+of this branch, whose head was "show the listings with the portal's columns" and whose working
+tree held this branch's then uncommitted documentation; the only source change after it is the
+tenant-map skip of a permanent assignment, which those checks do not reach.
 
 ### 0. Preparation
 
@@ -123,6 +133,9 @@ tenant: True`.
 - [x] **1.1** `Get-OPIMDirectoryRole` lists the three eligibilities with the portal's columns, Insights Business Leader as `Group`.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 Get-OPIMDirectoryRole
 ```
 
@@ -138,6 +151,9 @@ Result: as expected. The end times show in local time.
 - [x] **1.2** `Get-OPIMDirectoryRole -Activated` lists the permanent assignment, which it left out before.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 Get-OPIMDirectoryRole -Activated
 ```
 
@@ -151,6 +167,9 @@ Result: as expected, one row.
 - [x] **1.3** After the membership of `opim-s3-rag-active` is activated, Directory Readers is listed as `Group`, `Assigned`, `Permanent`, and not deactivatable.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 Enable-OPIMEntraIDGroup -GroupName 'opim-s3-rag-active' -AccessType Member -Justification 'opim-s3 portal parity verification' -Hours 1 -Wait -Confirm:$false
 Get-OPIMDirectoryRole -Activated
 Get-OPIMDirectoryRole -Activated | Select-Object RoleName, Membership, State, CanDeactivate
@@ -168,6 +187,9 @@ Result: as expected (17:20).
 - [x] **1.4** `Get-OPIMEntraIDGroup -Activated` lists the permanent ownership and, after activation, the two memberships.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 Enable-OPIMEntraIDGroup -GroupName 'opim-s3-grp' -AccessType Member -Justification 'opim-s3 portal parity verification' -Hours 1 -Wait -Confirm:$false
 Get-OPIMEntraIDGroup
 Get-OPIMEntraIDGroup -Activated
@@ -185,6 +207,9 @@ Result: as expected. Before the activations the active table held only the owner
 - [x] **1.5** `Get-OPIMAzureRole` names the resource type and the membership; `-Activated` lists the permanent Reader.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 Get-OPIMAzureRole
 Get-OPIMAzureRole -Activated
 ```
@@ -202,6 +227,9 @@ Result: as expected.
 - [x] **1.6** `-All` shows the eligible and the active rows with Status and State; a role held only permanently is found by its name.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 Get-OPIMDirectoryRole -All
 Get-OPIMAzureRole -All
 Get-OPIMDirectoryRole 'Directory Readers'
@@ -220,6 +248,9 @@ Result: as expected (taken while `opim-s3-rag-active` was active).
 - [x] **2.1** Monitoring Reader on `opim-s3-rg`, eligible through `opim-s3-rag-elig`, is activated, and the request names the user.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 $Me = (& (Get-Module Omnicit.PIM) { [string]$script:_OPIMAuthState.ObjectId }).ToLowerInvariant()
 $A3 = @(Get-OPIMAzureRole | Where-Object { $_.RoleDefinitionDisplayName -eq 'Monitoring Reader' -and $_.ViaGroup })
 "Eligibility via group: $($A3.Count) ($($A3[0].ViaGroup)); its principal is the group: $(([string]$A3[0].PrincipalId).ToLowerInvariant() -ne $Me)"
@@ -244,6 +275,9 @@ Result: as expected. Before this branch the same eligibility was refused with
 - [x] **3.1** `Get-OPIMDirectoryRole -Activated | Disable-OPIMDirectoryRole` returns no request and warns once per permanent row.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 $Out = @(Get-OPIMDirectoryRole -Activated | Disable-OPIMDirectoryRole -Confirm:$false -WarningVariable W -WarningAction SilentlyContinue)
 "Requests returned: $($Out.Count)"
 $W | ForEach-Object { "WARNING: $_" }
@@ -261,6 +295,9 @@ Result: as expected (17:21).
 - [x] **3.2** `Disable-OPIMDirectoryRole -RoleName 'Directory Readers'` sends nothing and says the role is assigned permanently.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 Disable-OPIMDirectoryRole -RoleName 'Directory Readers' -Confirm:$false -ErrorVariable E -ErrorAction SilentlyContinue
 $E | ForEach-Object { $_.Exception.Message }
 ```
@@ -277,6 +314,9 @@ Result: as expected.
 - [x] **3.3** With only permanent directory rows active, the completion of `Disable-OPIMDirectoryRole -RoleName` offers nothing.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 $Line = 'Disable-OPIMDirectoryRole -RoleName '
 "Offered: [$((@((TabExpansion2 -inputScript $Line -cursorColumn $Line.Length).CompletionMatches.CompletionText)) -join ', ')]"
 ```
@@ -290,6 +330,9 @@ Result: as expected.
 - [x] **3.4** Five minutes after the activations, each `-Activated` listing piped into its `Disable-` cmdlet revokes the activations only.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 foreach ($Pair in @(
         @{ List = { Get-OPIMEntraIDGroup -Activated }; Disable = 'Disable-OPIMEntraIDGroup' }
         @{ List = { Get-OPIMAzureRole -Activated }; Disable = 'Disable-OPIMAzureRole' }
@@ -317,6 +360,51 @@ Monitoring Reader on `opim-s3-rg` as `Direct`, `Assigned`, `Permanent` -- the ro
 few minutes after a revocation, the same one the recorded fixture of the ARM transport holds. It
 carries `CanDeactivate` `False`, so nothing acts on it. See T.1 for when it was gone.
 
+### 4. `unpim` and an activation held through a group (B, on the clean head)
+
+### 4.1. An activation of a group-derived directory eligibility is the user's to deactivate
+
+- [x] **4.1** After the group-derived Insights Business Leader is activated, `-Activated` lists it as `Group`, `Activated`, deactivatable, beside the permanent role.
+
+```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
+Enable-OPIMEntraIDGroup -GroupName 'opim-s3-grp' -AccessType Member -Justification 'opim-s3 portal parity verification' -Hours 1 -Wait -Confirm:$false
+Enable-OPIMDirectoryRole -RoleName 'Insights Business Leader' -Justification 'opim-s3 portal parity verification' -Wait -Confirm:$false
+Get-OPIMDirectoryRole -Activated | Select-Object RoleName, Scope, Membership, State, CanDeactivate
+```
+
+**Expect:** both requests `Provisioned`; Insights Business Leader `Directory Group Activated True`
+and Message Center Privacy Reader `Directory Direct Assigned False`.
+**Failure looks like:** the role listed as `Direct`, or `CanDeactivate` `False` for it.
+
+Result: as expected (17:39).
+
+### 4.2. `unpim -AllActivated` deactivates the activations only
+
+- [x] **4.2** Five minutes later, `Disable-OPIMMyRole -AllActivated` revokes the two activations and leaves every permanent assignment.
+
+```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
+Disable-OPIMMyRole -AllActivated -DeviceCode -Confirm:$false
+Get-OPIMDirectoryRole -Activated | Select-Object RoleName, Membership, State
+Get-OPIMEntraIDGroup -Activated | Select-Object GroupDisplayName, AccessId, State
+Get-OPIMAzureRole -Activated | Select-Object RoleDefinitionDisplayName, ScopeDisplayName, State
+```
+
+**Expect:** two results, `DirectoryRole selfDeactivate Revoked Insights Business Leader` and
+`EntraIDGroup selfDeactivate Revoked opim-s3-grp`, nothing for a permanent row; afterwards Message
+Center Privacy Reader, the ownership of `opim-s3-m365` and Reader on `opim-s3-rg2`, all `Assigned`.
+**Record:** whether the revoked membership still shows right afterwards.
+**Failure looks like:** a result for a permanent row, or a permanent row gone -- STOP and report.
+
+Result: as expected (17:45). Recorded: in the read right after the revocation Graph still listed
+the membership of `opim-s3-grp` as `Assigned` -- the lag after a group deactivation that OPIM-50
+describes; it carries `CanDeactivate` `False`. It was gone at 17:46.
+
 ## Teardown
 
 ### T.1. No activation is left, and the revoked Azure row has gone
@@ -324,6 +412,9 @@ carries `CanDeactivate` `False`, so nothing acts on it. See T.1 for when it was 
 - [x] **T.1** Every active row is permanent and belongs to the fixture.
 
 ```powershell
+$Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ((Get-Module Omnicit.PIM) -and (Get-Module Omnicit.PIM).ModuleBase -ne $Built.DirectoryName) { throw 'A different build of Omnicit.PIM is loaded; use a fresh window.' }
+if (-not (Get-Module Omnicit.PIM)) { Import-Module $Built.FullName }
 Get-OPIMEntraIDGroup -Activated -ErrorAction Stop | Select-Object GroupDisplayName, State
 Get-OPIMAzureRole -Activated -ErrorAction Stop | Select-Object RoleDefinitionDisplayName, ScopeDisplayName, State
 Get-OPIMDirectoryRole -Activated -ErrorAction Stop | Select-Object RoleName, State
@@ -334,7 +425,8 @@ Assigned`; no `Activated` row and no Monitoring Reader.
 **Failure looks like:** an `Activated` row; a terminating error is a failed read, never a pass.
 
 Result: as expected at 17:34, about six minutes after the revocation in 3.4: the revoked
-Monitoring Reader row had gone from ARM's listing.
+Monitoring Reader row had gone from ARM's listing. Read again at 17:46, after section 4: the same
+three permanent rows and nothing else.
 
 ### T.2. The fixture is removed
 
