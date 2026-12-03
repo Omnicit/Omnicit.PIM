@@ -258,9 +258,11 @@ Describe 'Get-OPIMAzureRole' {
 
             function Assert-SameProperty {
                 # -Added: the properties the listing itself stamps on a row (CanDeactivate on an active
-                # one), which the converter does not make; every other property is the converter's.
+                # one), which the converter does not make; every other property is the converter's. The
+                # note properties are compared: the type data's portal-parity ScriptProperties
+                # (Membership, State, EndTime, ResourceType, ViaGroup) are presentation on top of them.
                 param($Actual, $Expected, [string[]]$Except = @(), [string[]]$Added = @())
-                ($Actual.PSObject.Properties.Name | Where-Object { $_ -notin $Added } | Sort-Object) -join ',' |
+                ($Actual.PSObject.Properties.Where({ $_.MemberType -eq 'NoteProperty' }).Name | Where-Object { $_ -notin $Added } | Sort-Object) -join ',' |
                     Should -BeExactly (($Expected.PSObject.Properties.Name | Sort-Object) -join ',')
                 foreach ($Name in $Expected.PSObject.Properties.Name | Where-Object { $_ -notin $Except }) {
                     if ($null -eq $Expected.$Name) {
