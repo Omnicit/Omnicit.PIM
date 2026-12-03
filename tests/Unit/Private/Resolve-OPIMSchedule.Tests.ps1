@@ -29,6 +29,7 @@ Describe 'Resolve-OPIMSchedule' {
                 if ($Status -eq 'Active') {
                     # The notes Graph returns for a directory instance.
                     $Post | Add-Member -NotePropertyName memberType -NotePropertyValue 'Direct'
+                    $Post | Add-Member -NotePropertyName assignmentType -NotePropertyValue 'Activated'
                     $Post | Add-Member -NotePropertyName endDateTime -NotePropertyValue $null
                     $TypeName = 'Omnicit.PIM.DirectoryAssignmentScheduleInstance'
                 } else {
@@ -80,7 +81,9 @@ Describe 'Resolve-OPIMSchedule' {
                 New-DirectoryPost -Id 'elig-012' -Role "O'Brien Reader"
             )
             $DirectoryActive = @(New-DirectoryPost -Id 'act-003' -Role 'Message Center Privacy Reader' -Status Active)
-            $DirectoryActiveTwin = New-DirectoryPost -Id 'act-103' -Role 'Message Center Privacy Reader' -Status Active
+            # A twin is the same name as another post: an active post of the same role at another
+            # scope (or another group), so the two are different posts and the name is ambiguous.
+            $DirectoryActiveTwin = New-DirectoryPost -Id 'act-103' -Role 'Message Center Privacy Reader' -ScopeId '/administrativeUnits/au-009' -ScopeName 'Twin AU' -Status Active
 
             $GroupEligible = @(
                 New-GroupPost -Id 'grp-elig-001' -GroupId 'g-1' -Name 'opim-grp' -AccessId 'member'
@@ -93,7 +96,7 @@ Describe 'Resolve-OPIMSchedule' {
                 New-GroupPost -Id 'grp-elig-012' -GroupId 'g-7' -Name "O'Brien Team" -AccessId 'member'
             )
             $GroupActive = @(New-GroupPost -Id 'grp-act-005' -GroupId 'g-4' -Name 'unique-grp' -AccessId 'member' -Status Active)
-            $GroupActiveTwin = New-GroupPost -Id 'grp-act-105' -GroupId 'g-4' -Name 'unique-grp' -AccessId 'member' -Status Active
+            $GroupActiveTwin = New-GroupPost -Id 'grp-act-105' -GroupId 'g-9' -Name 'unique-grp' -AccessId 'member' -Status Active
 
             $AzureEligible = @(
                 New-AzurePost -Name 'azure-001' -Role 'Reader' -ScopeId '/subscriptions/sub-001/resourceGroups/rg-one' -ScopeName 'rg-one'
@@ -103,7 +106,7 @@ Describe 'Resolve-OPIMSchedule' {
                 New-AzurePost -Name 'azure-012' -Role "O'Brien Reader" -ScopeId '/subscriptions/sub-001' -ScopeName 'sub-001'
             )
             $AzureActive = @(New-AzurePost -Name 'azure-act-003' -Role 'Contributor' -ScopeId '/subscriptions/sub-001' -ScopeName 'sub-001' -Status Active)
-            $AzureActiveTwin = New-AzurePost -Name 'azure-act-103' -Role 'Contributor' -ScopeId '/subscriptions/sub-001' -ScopeName 'sub-001' -Status Active
+            $AzureActiveTwin = New-AzurePost -Name 'azure-act-103' -Role 'Contributor' -ScopeId '/subscriptions/sub-009' -ScopeName 'sub-009' -Status Active
 
             # One role at two scopes that carry the same display name, the eligible post at the first
             # and the active post at the second: they share a label, and only a -Scope tells them apart.
@@ -764,6 +767,61 @@ Describe 'Resolve-OPIMSchedule' {
             Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole { $Posts }
             $Found = @(& $Resolve @{ Pillar = 'Azure'; Name = 'Reader'; Status = 'Both'; Scope = '/subscriptions/sub-001/resourceGroups/rg-one' })
             ($Found | ForEach-Object { $PSItem.Name } | Sort-Object) -join ',' | Should -Be 'azure-001,azure-act-001'
+        }
+    }
+
+    Context 'When one post is active as an activation and permanently (portal parity)' {
+        # Measured live: a role the user activated and also holds permanently through a role-assignable
+        # group is listed twice by -Activated, one row per assignment, at one role and one scope.
+        BeforeAll {
+            $Rows = InModuleScope Omnicit.PIM {
+                function New-ActiveRow {
+                    param([string]$Id, [string]$AssignmentType, [string]$MemberType)
+                    $Row = [PSCustomObject]@{
+                        id = $Id; roleDefinitionId = 'role-def-001'; directoryScopeId = '/'
+                        roleDefinition = [PSCustomObject]@{ displayName = 'Directory Readers' }
+                        directoryScope = $null; scheduleInfo = $null
+                        memberType = $MemberType; assignmentType = $AssignmentType; endDateTime = $null
+                    }
+                    $Row.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
+                    $Row
+                }
+                @{
+                    Both      = @((New-ActiveRow -Id 'act-dr-001' -AssignmentType 'Activated' -MemberType 'Direct'),
+                                  (New-ActiveRow -Id 'perm-dr-001' -AssignmentType 'Assigned' -MemberType 'Group'))
+                    Permanent = @(New-ActiveRow -Id 'perm-dr-001' -AssignmentType 'Assigned' -MemberType 'Group')
+                }
+            }
+        }
+
+        It 'returns both rows of the post for a listing by name' {
+            $Posts = $Rows.Both
+            Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { $Posts }
+            $Found = @(& $Resolve @{ Pillar = 'Directory'; Name = 'Directory Readers'; Status = 'Active' })
+            ($Found | ForEach-Object { $PSItem.id }) -join ',' | Should -BeExactly 'act-dr-001,perm-dr-001'
+        }
+
+        It 'returns only the activation with -Deactivatable' {
+            $Posts = $Rows.Both
+            Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { $Posts }
+            $Found = @(& $Resolve @{ Pillar = 'Directory'; Name = 'Directory Readers'; Status = 'Active'; Deactivatable = $true })
+            ($Found | ForEach-Object { $PSItem.id }) -join ',' | Should -BeExactly 'act-dr-001'
+        }
+
+        It 'refuses a name held only permanently with -Deactivatable, and says it is assigned permanently' {
+            $Posts = $Rows.Permanent
+            Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { $Posts }
+            $Record = & $Capture @{ Pillar = 'Directory'; Name = 'Directory Readers'; Status = 'Active'; Deactivatable = $true }
+            $Record.FullyQualifiedErrorId | Should -Be 'ActiveRoleNotFound,Resolve-OPIMSchedule'
+            $Record.Exception.Message | Should -BeLike '*It is assigned permanently (State Assigned), not activated, so it cannot be deactivated*'
+            $Record.Exception.Message | Should -Not -BeLike '*already deactivated*'
+        }
+
+        It 'reads no eligible list for a name held only permanently' {
+            $Posts = $Rows.Permanent
+            Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { $Posts }
+            $null = & $Capture @{ Pillar = 'Directory'; Name = 'Directory Readers'; Status = 'Active'; Deactivatable = $true }
+            Should -Invoke -ModuleName Omnicit.PIM Get-OPIMDirectoryRole -Times 1 -Exactly -Scope It
         }
     }
 }

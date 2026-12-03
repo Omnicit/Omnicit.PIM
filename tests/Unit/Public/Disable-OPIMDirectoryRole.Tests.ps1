@@ -28,6 +28,7 @@ Describe 'Disable-OPIMDirectoryRole' {
             }
             if ($Active) {
                 $Post | Add-Member -NotePropertyName memberType -NotePropertyValue 'Direct'
+                $Post | Add-Member -NotePropertyName assignmentType -NotePropertyValue 'Activated'
                 $Post | Add-Member -NotePropertyName endDateTime -NotePropertyValue $null
                 $Post.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
             } else {
@@ -41,6 +42,7 @@ Describe 'Disable-OPIMDirectoryRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'instance-001'
                 roleDefinitionId         = 'role-def-001'
                 directoryScopeId         = '/'
@@ -97,6 +99,7 @@ Describe 'Disable-OPIMDirectoryRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'instance-002'
                 roleDefinitionId         = 'role-def-002'
                 directoryScopeId         = '/administrativeUnits/au-001'
@@ -143,6 +146,7 @@ Describe 'Disable-OPIMDirectoryRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'instance-001'
                 roleDefinitionId         = 'role-def-001'
                 directoryScopeId         = '/'
@@ -165,6 +169,7 @@ Describe 'Disable-OPIMDirectoryRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'instance-001'
                 roleDefinitionId         = 'role-def-001'
                 directoryScopeId         = '/'
@@ -196,6 +201,7 @@ Describe 'Disable-OPIMDirectoryRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'instance-001'
                 roleDefinitionId         = 'role-def-001'
                 directoryScopeId         = '/'
@@ -229,6 +235,7 @@ Describe 'Disable-OPIMDirectoryRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeActive = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'instance-002'
                 roleDefinitionId         = 'role-def-001'
                 directoryScopeId         = '/'
@@ -653,6 +660,56 @@ Describe 'Disable-OPIMDirectoryRole' {
             @($Result).Count | Should -Be 0
             $Errs[-1].FullyQualifiedErrorId | Should -BeExactly 'ActivationRequestFailed,Disable-OPIMDirectoryRole'
             $Errs[-1].Exception.Message | Should -BeLike '*ended with no status*'
+        }
+    }
+
+    Context 'When a permanent assignment is piped or named (portal parity)' {
+        # -Activated lists permanent assignments too, as the portal does. Piping the listing into this
+        # cmdlet deactivates the activations and leaves every permanent assignment as it is.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            Mock -ModuleName Omnicit.PIM Restore-GraphProperty { }
+            Mock -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest {
+                return @{ id = 'deact-req-301'; action = 'SelfDeactivate'; status = 'Revoked' }
+            } -ParameterFilter { $Method -eq 'POST' }
+            $Permanent = New-DirectoryPost -Id 'perm-301' -DefinitionId 'role-def-301' -RoleName 'Directory Readers' -Active
+            $Permanent.assignmentType = 'Assigned'
+            $Permanent.memberType = 'Group'
+            $Activation = New-DirectoryPost -Id 'act-302' -DefinitionId 'role-def-302' -RoleName 'Reports Reader' -Active
+            $Untyped = New-DirectoryPost -Id 'act-303' -DefinitionId 'role-def-303' -RoleName 'Helpdesk Reader' -Active
+            $Untyped.PSObject.Properties.Remove('assignmentType')
+        }
+
+        It 'sends no request for a piped permanent assignment and warns that it is left as it is' {
+            $Permanent | Disable-OPIMDirectoryRole -WarningAction SilentlyContinue -WarningVariable Seen
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter { $Method -eq 'POST' }
+            ($Seen | Select-Object -First 1).Message | Should -BeLike 'Directory Readers*is a permanent assignment (State Assigned), not an activation, so it is left as it is and no request was sent.*'
+        }
+
+        It 'deactivates only the activation when the listing is piped' {
+            @($Permanent, $Activation) | Disable-OPIMDirectoryRole -WarningAction SilentlyContinue
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Method -eq 'POST' -and $Body.roleDefinitionId -eq 'role-def-302'
+            }
+        }
+
+        It 'sends no request for an -Identity that names a permanent assignment' {
+            Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { $Permanent }
+            Disable-OPIMDirectoryRole -Identity 'perm-301' -WarningAction SilentlyContinue -WarningVariable Seen
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter { $Method -eq 'POST' }
+            $Seen | Should -HaveCount 1
+        }
+
+        It 'sends no request for a row without an assignment type and says why' {
+            $Untyped | Disable-OPIMDirectoryRole -WarningAction SilentlyContinue -WarningVariable Seen
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter { $Method -eq 'POST' }
+            ($Seen | Select-Object -First 1).Message | Should -BeLike '*carries no assignment type*'
+        }
+
+        It 'resolves a name among the activations only' {
+            Mock -ModuleName Omnicit.PIM Resolve-OPIMSchedule { $Activation }
+            Disable-OPIMDirectoryRole -RoleName 'Reports Reader'
+            Should -Invoke -ModuleName Omnicit.PIM Resolve-OPIMSchedule -Times 1 -Exactly -Scope It -ParameterFilter { $Deactivatable -and $Status -eq 'Active' }
         }
     }
 

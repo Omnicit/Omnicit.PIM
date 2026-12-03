@@ -726,4 +726,22 @@ Describe 'New-OPIMScheduleNameError' {
             @($Out)[0] | Should -BeOfType [System.Management.Automation.ErrorRecord]
         }
     }
+
+    Context 'When the name is held only permanently (portal parity)' {
+        It 'says it is assigned permanently, when it ends, and nothing about deactivated or the listing' {
+            $Record = InModuleScope Omnicit.PIM {
+                New-OPIMScheduleNameError -ErrorId ActiveRoleNotFound -Pillar Directory -Name 'Directory Readers' -Status Active -PermanentOnly
+            }
+            $Record.FullyQualifiedErrorId | Should -BeExactly 'ActiveRoleNotFound'
+            $Record.Exception.Message | Should -BeExactly "No active directory role matches the name 'Directory Readers'. It is assigned permanently (State Assigned), not activated, so it cannot be deactivated: it ends when its assignment, or the group membership that gives it, ends."
+        }
+
+        It 'takes the place of -AlreadyInactive' {
+            $Record = InModuleScope Omnicit.PIM {
+                New-OPIMScheduleNameError -ErrorId ActiveRoleNotFound -Pillar Group -Name 'Team' -Status Active -PermanentOnly -AlreadyInactive
+            }
+            $Record.Exception.Message | Should -Not -BeLike '*already deactivated*'
+            $Record.Exception.Message | Should -BeLike '*assigned permanently*'
+        }
+    }
 }

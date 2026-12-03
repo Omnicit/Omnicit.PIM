@@ -72,6 +72,11 @@ Describe 'Disable-OPIMAzureRole' {
                 RoleDefinitionDisplayName = $RoleName
             }
             $TypeName = if ($Active) { 'Omnicit.PIM.AzureAssignmentScheduleInstance' } else { 'Omnicit.PIM.AzureEligibilitySchedule' }
+            if ($Active) {
+                # An active row carries its assignment type, as the converter makes it: an activation.
+                $Post | Add-Member -NotePropertyName AssignmentType -NotePropertyValue 'Activated'
+                $Post | Add-Member -NotePropertyName MemberType -NotePropertyValue 'Direct'
+            }
             $Post.PSObject.TypeNames.Insert(0, $TypeName)
             $Post
         }
@@ -107,6 +112,7 @@ Describe 'Disable-OPIMAzureRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'active-001'
                 ScopeId                   = '/subscriptions/sub-001'
                 ScopeDisplayName          = 'My Subscription'
@@ -182,6 +188,7 @@ Describe 'Disable-OPIMAzureRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'active-002'
                 ScopeId                   = '/subscriptions/sub-002'
                 ScopeDisplayName          = 'Dev Subscription'
@@ -230,6 +237,7 @@ Describe 'Disable-OPIMAzureRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'active-001'
                 ScopeId                   = '/subscriptions/sub-001'
                 ScopeDisplayName          = 'My Subscription'
@@ -250,6 +258,7 @@ Describe 'Disable-OPIMAzureRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'active-001'
                 ScopeId                   = '/subscriptions/sub-001'
                 ScopeDisplayName          = 'My Subscription'
@@ -294,6 +303,7 @@ Describe 'Disable-OPIMAzureRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'active-001'
                 ScopeId                   = '/subscriptions/sub-001'
                 ScopeDisplayName          = 'My Subscription'
@@ -326,6 +336,7 @@ Describe 'Disable-OPIMAzureRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'active-001'
                 ScopeId                   = '/subscriptions/sub-001'
                 ScopeDisplayName          = 'My Subscription'
@@ -548,6 +559,7 @@ Describe 'Disable-OPIMAzureRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'active-001'
                 ScopeId                   = '/subscriptions/sub-001'
                 ScopeDisplayName          = 'My Subscription'
@@ -808,6 +820,46 @@ Describe 'Disable-OPIMAzureRole' {
             @($Written | Where-Object { $_.FullyQualifiedErrorId -eq 'Forbidden,Disable-OPIMAzureRole' }).Count | Should -Be 1
             Should -Invoke -ModuleName Omnicit.PIM Resolve-OPIMSchedule -Times 1 -Exactly -Scope It
             Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMArmRequest -Times 0 -Scope It
+        }
+    }
+
+    Context 'When a permanent assignment is piped or named (portal parity)' {
+        # -Activated lists permanent assignments too, as the portal does: held directly, through a group
+        # (the group as principal, measured live) or inherited. Only the activations are deactivated.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            $Permanent = New-AzurePost -Name 'perm-301' -DefinitionId 'role-def-mon' -RoleName 'Monitoring Reader' -ScopeId '/subscriptions/sub-001/resourceGroups/rg-two' -ScopeName 'rg-two' -Active
+            $Permanent.AssignmentType = 'Assigned'
+            $Permanent.MemberType = 'Group'
+            $Permanent.PrincipalId = 'group-001'
+            $Activation = New-AzurePost -Name 'act-302' -DefinitionId 'role-def-reader' -RoleName 'Reader' -ScopeId '/subscriptions/sub-001/resourceGroups/rg-one' -ScopeName 'rg-one' -Active
+        }
+
+        BeforeEach { $Sent.Puts.Clear(); $Answer.Status = 'Revoked' }
+
+        It 'sends no request for a piped permanent assignment and warns that it is left as it is' {
+            $Permanent | Disable-OPIMAzureRole -WarningAction SilentlyContinue -WarningVariable Seen
+            $Sent.Puts | Should -HaveCount 0
+            ($Seen | Select-Object -First 1).Message | Should -BeExactly 'Monitoring Reader -> rg-two is a permanent assignment (State Assigned), not an activation, so it is left as it is and no request was sent. It ends when its assignment, or the group membership that gives it, ends.'
+        }
+
+        It 'deactivates only the activation when the listing is piped' {
+            @($Permanent, $Activation) | Disable-OPIMAzureRole -WarningAction SilentlyContinue
+            $Sent.Puts | Should -HaveCount 1
+            $Sent.Puts[0].Path | Should -BeLike '/subscriptions/sub-001/resourceGroups/rg-one/*'
+        }
+
+        It 'sends no request for an -Identity that names a permanent assignment' {
+            Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole { $Permanent }
+            Disable-OPIMAzureRole -Identity 'perm-301' -WarningAction SilentlyContinue -WarningVariable Seen
+            $Sent.Puts | Should -HaveCount 0
+            $Seen | Should -HaveCount 1
+        }
+
+        It 'resolves a name among the activations only' {
+            Mock -ModuleName Omnicit.PIM Resolve-OPIMSchedule { $Activation }
+            $null = Disable-OPIMAzureRole -RoleName 'Reader'
+            Should -Invoke -ModuleName Omnicit.PIM Resolve-OPIMSchedule -Times 1 -Exactly -Scope It -ParameterFilter { $Deactivatable -and $Status -eq 'Active' }
         }
     }
 
