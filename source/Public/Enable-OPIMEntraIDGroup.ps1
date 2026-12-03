@@ -13,7 +13,8 @@ function Enable-OPIMEntraIDGroup {
     The request is reported by the status Graph gives it: a request that failed, was denied or was
     canceled is written as an ActivationRequestFailed error, and one that waits for approval or is
     still being provisioned is returned with a warning.
-    A membership or ownership that is already active (listed by Get-OPIMEntraIDGroup -Activated) is
+    A membership or ownership that is already activated (an activation listed by Get-OPIMEntraIDGroup
+    -Activated; a permanent assignment does not count) is
     not requested again: a warning is written and nothing is sent for it, and when that list cannot
     be read, its error is written and nothing more is sent. The list is read once per command, and a
     group named or piped twice is requested once, with a warning for the second.
