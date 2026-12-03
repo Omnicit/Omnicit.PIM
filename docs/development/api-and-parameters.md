@@ -164,8 +164,9 @@ expand `group,principal`.
   `roleDefinitionId` and `directoryScopeId`, `groupId` and `accessId`, and `RoleDefinitionId` and
   `ScopeId`, compared with `OrdinalIgnoreCase`. A failed read of the active list is written as
   itself once and the command sends nothing more, for every later name or piped post: a list that
-  cannot be read is no proof that nothing is active. A permanent assignment is not in that list, so
-  Graph or ARM still refuses it (`RoleAssignmentExists`), and a directory-role or group activation
+  cannot be read is no proof that nothing is active. The list is filtered through
+  `Test-OPIMSelfDeactivatable`, so a permanent assignment does not count as active: the request is
+  still sent, and Graph or ARM refuses it (`RoleAssignmentExists`) where it must; a directory-role or group activation
   the listing does not show yet (about 30 seconds for a group, OPIM-50) is requested again by a later
   command.
 - **An Azure activation refused with `RoleAssignmentExists` is settled by `Enable-OPIMAzureRole`
@@ -181,8 +182,9 @@ expand `group,principal`.
   `ResourceExists`, the label as target) with a message saying that ARM still sees an earlier
   assignment, the active list does not show it, the cause is a role deactivated or activated moments
   ago OR one assigned to you permanently, and nothing was activated (try again in a minute unless it
-  is permanent). The two cases cannot be told apart, since a permanent assignment is never in the
-  active list and ARM also lists a just-revoked activation for minutes, so a permanent Azure
+  is permanent). The two cases cannot be told apart, since the re-read keeps activations only
+  (`Test-OPIMSelfDeactivatable`) and ARM also lists a just-revoked activation as `Assigned` for
+  minutes, so a permanent Azure
   assignment ends in that error after the minute. A failed re-read is written as itself, sets
   `$ActiveReadFailed` (nothing more is sent by this command) and ends that role.
   **Only that code starts a retry**: `ArmTransportError` (a 2xx answer with no body, or no answer,
@@ -222,9 +224,21 @@ expand `group,principal`.
   message that says so; `Disable-OPIMEntraIDGroup` maps that one code and no other (see **Name
   errors have one owner**), after the `ActiveDurationTooShort` converter.
 - An eligible-only object piped in is skipped with a verbose message.
+- **Only an activation is deactivated (SECURITY 4, ruling of 2026-12-03).** `Test-OPIMSelfDeactivatable`
+  is the single owner of the rule: an active row is the user's to deactivate when its
+  `assignmentType` is `Activated` (OrdinalIgnoreCase; groups write `activated`), whatever its
+  `memberType` -- the user's own activation of a group-derived eligibility is `memberType Group` on
+  its instance and was deactivated live. A piped row, an `-Identity` match or anything else it
+  refuses -- a permanent assignment, or a row without an assignment type -- gets the warning
+  `Get-OPIMDeactivationRefusal` builds and no request. A name resolves with
+  `Resolve-OPIMSchedule -Status Active -Deactivatable`: among the activations only, and a name that
+  matches only a permanent assignment is `ActiveRoleNotFound` with `-PermanentOnly` (no eligible
+  re-read). `Disable-OPIMMyRole` reads every active list through the predicate, and the three
+  `*ActivatedCompleter` classes, which cannot call a private function, filter on the listing's
+  `CanDeactivate`.
 - `-WhatIf` / `-Confirm` through `[CmdletBinding(SupportsShouldProcess)]`.
 - `Disable-OPIMMyRole -TenantAlias` matches every configured entry of a hashtable alias against
-  every active post (the `-Activated` listings, so activations only) -- never the first match. An
+  every active post (the `-Activated` listings through the predicate, so activations only) -- never the first match. An
   entry that matches more than one is refused: `AmbiguousName`, built by
   `New-OPIMScheduleNameError ... -Configuration` (the message says "configured entry", and the hint
   names `Disable-OPIM<Noun>` and the tab-completed form) and written non-terminating, and none of
@@ -232,15 +246,30 @@ expand `group,principal`.
 
 **`Get-OPIM*`:**
 
-- `-Activated` [switch] -- active, time-bound activations (`assignmentType` Activated) only -- no
-  permanent assignments, on all three pillars -- instead of eligibility schedules. Graph lists a
-  permanent assignment (`Assigned`) among the instances; `Get-OPIMDirectoryRole` and
-  `Get-OPIMEntraIDGroup` drop it before any scope lookup (OPIM-17), since the user cannot
-  self-deactivate it, and `Get-OPIMAzureRole` already keeps only `AssignmentType` `Activated`.
-  The resolver lists through `-Activated`, so a name never finds a permanent assignment either.
+- `-Activated` [switch] -- every active assignment instead of eligibility schedules, as the PIM
+  portal's Active assignments tab lists it (ruling of 2026-12-03, which replaces OPIM-17): the
+  activations and the permanent assignments (`Assigned`), held directly or through a group, on all
+  three pillars. Measured live: `filterByCurrentUser(on='principal')` returns a directory row held
+  through a group with `memberType Group` and the USER as `principalId` (which group is not
+  returned), and a role-assignable group's permanent role shows as `Group` + `Assigned` while its
+  membership is active; ARM's `asTarget()` returns a group-held row with the GROUP as principal, and
+  a group-given permanent role can show minutes after the membership is activated. Every active row
+  carries the note `CanDeactivate`, `Test-OPIMSelfDeactivatable`'s answer.
 - `-All` [switch] -- BOTH eligible and active in one call, tagged `Omnicit.PIM.*CombinedSchedule`
-  with a `Status` column; the active rows are activations only, as with `-Activated`. Mutually
-  exclusive with `-Activated`.
+  with a `Status` column; the active rows are every active assignment, as with `-Activated`.
+  Mutually exclusive with `-Activated`.
+- A listing by name (`-RoleName` / `-GroupName`) returns every active row of one post -- one role at
+  one scope, or one group and access type -- since the portal lists an activation and a permanent
+  assignment of the same post as two rows; `Resolve-OPIMSchedule` counts those rows as one candidate
+  unless `-Deactivatable` is given. Eligible rows are compared one by one, as before.
+- The default views show the portal's columns (`source/Formats/README.md`). The portal's Group type
+  is not readable under the fixed scopes: `$expand=group` gives `displayName`, `id` and `mail` only,
+  `$expand=group($select=...)` is refused (`InvalidFilter`), `v1.0/groups/{id}` is refused and
+  `me/transitiveMemberOf` returns the group rows empty (measured 2026-12-03).
+- `Enable-OPIMAzureRole` names the signed-in account (`$script:_OPIMAuthState.ObjectId`) as the
+  request's `principalId`, never the eligibility's: ARM refused a SelfActivate that named the group
+  of a group-held eligibility (`InsufficientPermissions`) and accepted it with the user's object id
+  (measured 2026-12-03). Without a known object id nothing is sent.
 - `-RoleName` / `-GroupName` (position 0) -- a display name or the old tab-completed form, resolved
   like on the `Enable-` cmdlets (`Status` `Both`, or `Active` with `-Activated`): the eligible and
   the active post of the name, or only the active one with `-Activated`. Several matches are
