@@ -321,7 +321,7 @@ carries `CanDeactivate` `False`, so nothing acts on it. See T.1 for when it was 
 
 ### T.1. No activation is left, and the revoked Azure row has gone
 
-- [ ] **T.1** Every active row is permanent and belongs to the fixture.
+- [x] **T.1** Every active row is permanent and belongs to the fixture.
 
 ```powershell
 Get-OPIMEntraIDGroup -Activated -ErrorAction Stop | Select-Object GroupDisplayName, State
@@ -333,7 +333,8 @@ Get-OPIMDirectoryRole -Activated -ErrorAction Stop | Select-Object RoleName, Sta
 Assigned`; no `Activated` row and no Monitoring Reader.
 **Failure looks like:** an `Activated` row; a terminating error is a failed read, never a pass.
 
-Result:
+Result: as expected at 17:34, about six minutes after the revocation in 3.4: the revoked
+Monitoring Reader row had gone from ARM's listing.
 
 ### T.2. The fixture is removed
 
