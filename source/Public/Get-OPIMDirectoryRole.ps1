@@ -8,10 +8,14 @@ function Get-OPIMDirectoryRole {
     pre-authenticate or to specify a target tenant. Call Disconnect-OPIM to clear cached tokens.
 
     Without any switch: returns eligible (inactive) directory roles for the current user.
-    With -Activated: returns your currently active role activations (time-bound, assignment type
-    Activated). A permanent assignment is no activation and is not listed.
+    With -Activated: returns every active role assignment, as the PIM portal's Active assignments tab
+    lists it: your activations (State Activated) and your permanent assignments (State Assigned),
+    held directly or through a group (Membership Direct or Group). A role-assignable group whose
+    membership you activate makes you permanently assigned to the group's roles, and those are
+    listed too. Only an activation can be deactivated: CanDeactivate is true for it and false for a
+    permanent assignment, which the Disable- cmdlets leave as it is.
     With -All: returns BOTH eligible and active schedules for the current user; the active ones are
-    the activations only.
+    every active assignment, as with -Activated.
     With -RoleName (the first positional argument): returns one role named by its display name, or by
     the tab-completed form, as its eligible and its active post.
 
@@ -55,9 +59,9 @@ function Get-OPIMDirectoryRole {
     Objects are emitted with the Omnicit.PIM.DirectoryCombinedSchedule type for consistent
     table formatting with a Status column. Mutually exclusive with -Activated.
     .PARAMETER Activated
-    Only return currently activated role assignment schedule instances instead of eligible
-    (inactive) role eligibility schedules. Only activations are returned: a permanent assignment
-    (assignment type Assigned) is no activation and is not listed.
+    Return the active role assignment schedule instances instead of the eligible (inactive) role
+    eligibility schedules: activations and permanent assignments (assignment type Assigned), held
+    directly or through a group. Each carries CanDeactivate, true only for an activation.
     Mutually exclusive with -All.
     .PARAMETER RoleName
     The display name of the directory role, or the tab-completed form the argument completer offers.
@@ -142,12 +146,6 @@ function Get-OPIMDirectoryRole {
                     $PSCmdlet.WriteError($PSItem)
                     continue
                 }
-                # OPIM-17: an active post is a time-bound activation; a permanent assignment
-                # (assignmentType Assigned) is no activation and cannot be deactivated by the user.
-                # Filtered before the scope lookup below, so a permanent assignment costs no request.
-                if ($TypeConfig.Status -eq 'Active') {
-                    $Items = @($Items | Where-Object { $_.assignmentType -eq 'Activated' })
-                }
                 foreach ($Item in $Items) {
                     if ($Item.directoryScopeId -eq '/') {
                         $Item['directoryScope'] = @{ id = '/' }
@@ -164,6 +162,12 @@ function Get-OPIMDirectoryRole {
                     }
                     $Obj = [PSCustomObject]$Item
                     $Obj | Add-Member -NotePropertyName Status -NotePropertyValue $TypeConfig.Status -Force
+                    if ($TypeConfig.Status -eq 'Active') {
+                        # Every active row is listed, as the portal's Active assignments tab lists it:
+                        # activations and permanent assignments, direct and through a group. Only an
+                        # activation is the user's to deactivate (Test-OPIMSelfDeactivatable).
+                        $Obj | Add-Member -NotePropertyName CanDeactivate -NotePropertyValue (Test-OPIMSelfDeactivatable -InputObject $Obj) -Force
+                    }
                     $Obj.PSObject.TypeNames.Insert(0, $TypeConfig.TypeName)
                     $Obj.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryCombinedSchedule')
                     $Obj
@@ -187,13 +191,6 @@ function Get-OPIMDirectoryRole {
             Remove-OPIMErrorRecord -Record $PSItem
             $PSCmdlet.WriteError($PSItem)
             return
-        }
-
-        # OPIM-17: an active post is a time-bound activation; a permanent assignment
-        # (assignmentType Assigned) is no activation and cannot be deactivated by the user.
-        # Filtered before the scope lookup below, so a permanent assignment costs no request.
-        if ($Activated) {
-            $Items = @($Items | Where-Object { $_.assignmentType -eq 'Activated' })
         }
 
         $TypeName = if ($Activated) {
@@ -221,6 +218,11 @@ function Get-OPIMDirectoryRole {
             # Cast to PSCustomObject so custom Format views are used instead of the
             # built-in hashtable Key/Value formatter.
             $Obj = [PSCustomObject]$Item
+            if ($Activated) {
+                # Every active row is listed, as the portal lists it; only an activation is the user's
+                # to deactivate (Test-OPIMSelfDeactivatable).
+                $Obj | Add-Member -NotePropertyName CanDeactivate -NotePropertyValue (Test-OPIMSelfDeactivatable -InputObject $Obj) -Force
+            }
             $Obj.PSObject.TypeNames.Insert(0, $TypeName)
             $Obj
         }

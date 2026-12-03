@@ -7,8 +7,15 @@ function Get-OPIMAzureRole {
     Resource Manager transport.
 
     Without any switch: returns eligible (inactive) Azure roles for the current user.
-    With -Activated: returns currently activated Azure role assignment schedule instances.
-    With -All: returns BOTH eligible and active Azure roles for the current user.
+    With -Activated: returns every active Azure role assignment, as the PIM portal's Active
+    assignments tab lists it: your activations (State Activated) and your permanent assignments
+    (State Assigned), held directly, through a group or inherited from a scope above (Membership
+    Direct, Group or Inherited). Only an activation can be deactivated: CanDeactivate is true for it
+    and false for a permanent assignment, which Disable-OPIMAzureRole leaves as it is. A permanent
+    assignment that a group membership gives can show a few minutes after the membership is
+    activated, and an activation that was just revoked can show as Assigned for a few minutes.
+    With -All: returns BOTH eligible and active Azure roles for the current user; the active ones are
+    every active assignment, as with -Activated.
     With -RoleName (the first positional argument): returns one role named by its display name, or by
     the tab-completed form, as its eligible and its active post.
 
@@ -60,8 +67,9 @@ function Get-OPIMAzureRole {
     Objects are emitted with the Omnicit.PIM.AzureCombinedSchedule type for consistent table
     formatting with a Status column. Mutually exclusive with -Activated.
     .PARAMETER Activated
-    Only return currently activated role assignment schedule instances instead of eligible
-    (inactive) role eligibility schedules.
+    Return the active role assignment schedule instances instead of the eligible (inactive) role
+    eligibility schedules: activations and permanent assignments (assignment type Assigned). Each
+    carries CanDeactivate, true only for an activation.
     Mutually exclusive with -All.
     The instances are read at the root, where a new activation shows at once, and with -Scope only
     those at exactly that scope are returned.
@@ -160,11 +168,13 @@ function Get-OPIMAzureRole {
             try {
                 (Invoke-OPIMArmRequest -Path ($InstPath -f '', $OdataFilter) -All).value |
                     ConvertFrom-OPIMArmSchedule -Kind AssignmentScheduleInstance |
-                    Where-Object AssignmentType -EQ 'Activated' |
                     Where-Object { -not $Identity -or $_.Name -eq $Identity } |
                     Where-Object { -not $ScopeFilter -or [string]::Equals($_.ScopeId, $ScopeFilter, [System.StringComparison]::OrdinalIgnoreCase) } |
                     ForEach-Object {
                         $_ | Add-Member -NotePropertyName Status -NotePropertyValue 'Active' -Force
+                        # Every active row is listed, as the portal lists it; only an activation is the
+                        # user's to deactivate (Test-OPIMSelfDeactivatable).
+                        $_ | Add-Member -NotePropertyName CanDeactivate -NotePropertyValue (Test-OPIMSelfDeactivatable -InputObject $_) -Force
                         $_.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
                         $_.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureCombinedSchedule')
                         $_
@@ -201,10 +211,12 @@ function Get-OPIMAzureRole {
             if ($Activated) {
                 (Invoke-OPIMArmRequest -Path ($InstPath -f $Prefix, $OdataFilter) -All).value |
                     ConvertFrom-OPIMArmSchedule -Kind AssignmentScheduleInstance |
-                    Where-Object AssignmentType -EQ 'Activated' |
                     Where-Object { -not $ScopeFilter -or [string]::Equals($_.ScopeId, $ScopeFilter, [System.StringComparison]::OrdinalIgnoreCase) } |
                     Where-Object { -not $Identity -or $_.Name -eq $Identity } |
                     ForEach-Object {
+                        # Every active row is listed, as the portal lists it; only an activation is the
+                        # user's to deactivate (Test-OPIMSelfDeactivatable).
+                        $_ | Add-Member -NotePropertyName CanDeactivate -NotePropertyValue (Test-OPIMSelfDeactivatable -InputObject $_) -Force
                         $_.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
                         $_
                     }

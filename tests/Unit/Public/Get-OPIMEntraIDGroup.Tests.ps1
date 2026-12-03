@@ -123,10 +123,11 @@ Describe 'Get-OPIMEntraIDGroup' {
         }
     }
 
-    Context 'When the instances hold a permanent assignment beside an activation (OPIM-17)' {
+    Context 'When the instances hold a permanent assignment beside an activation (portal parity)' {
         # assignmentScheduleInstances lists a time-bound activation (assignmentType activated) and a
-        # permanent assignment (assigned) alike. Only the activation is the user's to deactivate, so
-        # only it is listed. Graph's own spelling is kept in the fakes; the comparison ignores case.
+        # permanent assignment (assigned) alike. Every one is listed, as the portal lists them, and
+        # each carries CanDeactivate: only an activation is the user's to deactivate. Graph's own
+        # spelling is kept in the fakes; the comparison ignores case.
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             Mock -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest {
@@ -162,47 +163,46 @@ Describe 'Get-OPIMEntraIDGroup' {
             } -ParameterFilter { $Uri -like '*eligibilitySchedules*' }
         }
 
-        It 'returns only the activations with -Activated, the lower case spelling included' {
+        It 'returns every active row with -Activated, the permanent assignment included' {
             $Result = @(Get-OPIMEntraIDGroup -Activated)
-            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,active-g2'
+            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,perm-g1,active-g2'
         }
 
-        It 'lists only the activations in the Active rows of -All' {
+        It 'marks only the activations as deactivatable, the lower case spelling included' {
+            $Result = @(Get-OPIMEntraIDGroup -Activated)
+            ($Result | ForEach-Object { "$($_.id)=$($_.CanDeactivate)" }) -join ',' |
+                Should -BeExactly 'active-g1=True,perm-g1=False,active-g2=True'
+        }
+
+        It 'lists every active row in the Active rows of -All, each with CanDeactivate' {
             $Result = @(Get-OPIMEntraIDGroup -All)
-            ($Result | Where-Object Status -EQ 'Active' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,active-g2'
+            ($Result | Where-Object Status -EQ 'Active' | ForEach-Object { "$($_.id)=$($_.CanDeactivate)" }) -join ',' |
+                Should -BeExactly 'active-g1=True,perm-g1=False,active-g2=True'
         }
 
-        It 'leaves the Eligible rows of -All as they are' {
+        It 'leaves the Eligible rows of -All as they are, without CanDeactivate' {
             $Result = @(Get-OPIMEntraIDGroup -All)
-            ($Result | Where-Object Status -EQ 'Eligible' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'elig-g1'
+            $Eligible = @($Result | Where-Object Status -EQ 'Eligible')
+            ($Eligible | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'elig-g1'
+            $Eligible[0].PSObject.Properties['CanDeactivate'] | Should -BeNullOrEmpty
         }
 
-        It 'lists only the activations in the Active rows of -Identity' {
-            $Result = @(Get-OPIMEntraIDGroup -Identity 'active-g1')
-            ($Result | Where-Object Status -EQ 'Active' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,active-g2'
-            ($Result | Where-Object Status -EQ 'Eligible' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'elig-g1'
+        It 'lists every active row in the Active rows of -Identity and -Filter' {
+            $ById = @(Get-OPIMEntraIDGroup -Identity 'active-g1')
+            ($ById | Where-Object Status -EQ 'Active' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,perm-g1,active-g2'
+            $ByFilter = @(Get-OPIMEntraIDGroup -Filter "groupId eq 'group-001'")
+            ($ByFilter | Where-Object Status -EQ 'Active' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,perm-g1,active-g2'
         }
 
-        It 'lists only the activations in the Active rows of -Filter' {
-            $Result = @(Get-OPIMEntraIDGroup -Filter "groupId eq 'group-001'")
-            ($Result | Where-Object Status -EQ 'Active' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,active-g2'
-            ($Result | Where-Object Status -EQ 'Eligible' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'elig-g1'
-        }
-
-        It 'lists only the activations with -Activated -Identity' {
+        It 'reads no eligible list with -Activated -Identity' {
             $Result = @(Get-OPIMEntraIDGroup -Activated -Identity 'active-g1')
-            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,active-g2'
+            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,perm-g1,active-g2'
             Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter {
                 $Uri -like '*eligibilitySchedules*'
             }
         }
 
-        It 'lists only the activations with -Activated -Filter' {
-            $Result = @(Get-OPIMEntraIDGroup -Activated -Filter "groupId eq 'group-001'")
-            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-g1,active-g2'
-        }
-
-        It 'returns nothing when the only instance is a permanent assignment' {
+        It 'returns a permanent assignment that is the only instance' {
             Mock -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest {
                 return @{
                     value = @(
@@ -213,7 +213,9 @@ Describe 'Get-OPIMEntraIDGroup' {
                     )
                 }
             } -ParameterFilter { $Uri -like '*assignmentScheduleInstances*' }
-            @(Get-OPIMEntraIDGroup -Activated).Count | Should -Be 0
+            $Result = @(Get-OPIMEntraIDGroup -Activated)
+            $Result.Count | Should -Be 1
+            $Result[0].CanDeactivate | Should -BeFalse
         }
     }
 

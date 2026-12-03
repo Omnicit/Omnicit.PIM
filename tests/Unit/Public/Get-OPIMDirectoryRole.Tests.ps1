@@ -266,11 +266,12 @@ Describe 'Get-OPIMDirectoryRole' {
         }
     }
 
-    Context 'When the instances hold a permanent assignment beside an activation (OPIM-17)' {
+    Context 'When the instances hold permanent assignments beside an activation (portal parity)' {
         # roleAssignmentScheduleInstances lists a time-bound activation (assignmentType Activated) and a
-        # permanent assignment (Assigned) alike. Only the activation is the user's to deactivate, so
-        # only it is listed, and a permanent assignment costs no scope lookup. Graph's own spelling is
-        # kept in the fakes; the comparison ignores letter case.
+        # permanent assignment (Assigned) alike, held directly or through a group. Every one is listed,
+        # as the portal's Active assignments tab lists them, and each carries CanDeactivate from
+        # Test-OPIMSelfDeactivatable: only an activation is the user's to deactivate. Graph's own
+        # spelling is kept in the fakes; the comparison ignores letter case.
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             Mock -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest {
@@ -297,10 +298,19 @@ Describe 'Get-OPIMDirectoryRole' {
                         @{
                             id               = 'active-lower-001'
                             assignmentType   = 'activated'
-                            memberType       = 'Direct'
+                            memberType       = 'Group'
                             endDateTime      = '2026-10-08T12:00:00Z'
                             directoryScopeId = '/'
                             roleDefinition   = @{ displayName = 'User Administrator' }
+                            principal        = @{ displayName = 'Jane Doe' }
+                        },
+                        @{
+                            id               = 'group-perm-001'
+                            assignmentType   = 'Assigned'
+                            memberType       = 'Group'
+                            endDateTime      = $null
+                            directoryScopeId = '/'
+                            roleDefinition   = @{ displayName = 'Directory Readers' }
                             principal        = @{ displayName = 'Jane Doe' }
                         }
                     )
@@ -324,57 +334,46 @@ Describe 'Get-OPIMDirectoryRole' {
             } -ParameterFilter { $Uri -like '*roleEligibilitySchedules*' }
         }
 
-        It 'returns only the activations with -Activated, the lower case spelling included' {
+        It 'returns every active row with -Activated, permanent and group-held ones included' {
             $Result = @(Get-OPIMDirectoryRole -Activated)
-            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-001,active-lower-001'
+            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-001,permanent-001,active-lower-001,group-perm-001'
         }
 
-        It 'makes no scope lookup for the permanent assignment' {
-            $null = Get-OPIMDirectoryRole -Activated
-            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter {
-                $Uri -like '*v1.0/directory/administrativeUnits*'
+        It 'marks only the activations as deactivatable, whatever their membership' {
+            $Result = @(Get-OPIMDirectoryRole -Activated)
+            ($Result | ForEach-Object { "$($_.id)=$($_.CanDeactivate)" }) -join ',' |
+                Should -BeExactly 'active-001=True,permanent-001=False,active-lower-001=True,group-perm-001=False'
+        }
+
+        It 'reads the administrative unit of a permanent assignment once' {
+            $Result = @(Get-OPIMDirectoryRole -Activated)
+            ($Result | Where-Object id -EQ 'permanent-001').Scope | Should -BeExactly 'Permanent AU (AU)'
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Uri -like '*v1.0/directory/administrativeUnits/au-perm*'
             }
         }
 
-        It 'lists only the activations in the Active rows of -All' {
+        It 'lists every active row in the Active rows of -All, each with CanDeactivate' {
             $Result = @(Get-OPIMDirectoryRole -All)
-            ($Result | Where-Object Status -EQ 'Active' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-001,active-lower-001'
-            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter {
-                $Uri -like '*v1.0/directory/administrativeUnits*'
-            }
+            ($Result | Where-Object Status -EQ 'Active' | ForEach-Object { "$($_.id)=$($_.CanDeactivate)" }) -join ',' |
+                Should -BeExactly 'active-001=True,permanent-001=False,active-lower-001=True,group-perm-001=False'
         }
 
-        It 'leaves the Eligible rows of -All as they are' {
+        It 'leaves the Eligible rows of -All as they are, without CanDeactivate' {
             $Result = @(Get-OPIMDirectoryRole -All)
-            ($Result | Where-Object Status -EQ 'Eligible' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'elig-001'
+            $Eligible = @($Result | Where-Object Status -EQ 'Eligible')
+            ($Eligible | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'elig-001'
+            $Eligible[0].PSObject.Properties['CanDeactivate'] | Should -BeNullOrEmpty
         }
 
-        It 'lists only the activations in the Active rows of -Identity' {
-            $Result = @(Get-OPIMDirectoryRole -Identity 'active-001')
-            ($Result | Where-Object Status -EQ 'Active' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-001,active-lower-001'
-            ($Result | Where-Object Status -EQ 'Eligible' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'elig-001'
+        It 'lists every active row in the Active rows of -Identity and -Filter' {
+            $ById = @(Get-OPIMDirectoryRole -Identity 'active-001')
+            ($ById | Where-Object Status -EQ 'Active').Count | Should -Be 4
+            $ByFilter = @(Get-OPIMDirectoryRole -Filter "roleDefinitionId eq 'role-def-001'")
+            ($ByFilter | Where-Object Status -EQ 'Active').Count | Should -Be 4
         }
 
-        It 'lists only the activations in the Active rows of -Filter' {
-            $Result = @(Get-OPIMDirectoryRole -Filter "roleDefinitionId eq 'role-def-001'")
-            ($Result | Where-Object Status -EQ 'Active' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-001,active-lower-001'
-            ($Result | Where-Object Status -EQ 'Eligible' | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'elig-001'
-        }
-
-        It 'lists only the activations with -Activated -Identity' {
-            $Result = @(Get-OPIMDirectoryRole -Activated -Identity 'active-001')
-            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-001,active-lower-001'
-            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter {
-                $Uri -like '*roleEligibilitySchedules*'
-            }
-        }
-
-        It 'lists only the activations with -Activated -Filter' {
-            $Result = @(Get-OPIMDirectoryRole -Activated -Filter "roleDefinitionId eq 'role-def-001'")
-            ($Result | ForEach-Object { $_.id }) -join ',' | Should -BeExactly 'active-001,active-lower-001'
-        }
-
-        It 'returns nothing when the only instance is a permanent assignment' {
+        It 'returns a permanent assignment that is the only instance' {
             Mock -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest {
                 return @{
                     value = @(
@@ -388,7 +387,9 @@ Describe 'Get-OPIMDirectoryRole' {
                     )
                 }
             } -ParameterFilter { $Uri -like '*roleAssignmentScheduleInstances*' }
-            @(Get-OPIMDirectoryRole -Activated).Count | Should -Be 0
+            $Result = @(Get-OPIMDirectoryRole -Activated)
+            $Result.Count | Should -Be 1
+            $Result[0].CanDeactivate | Should -BeFalse
         }
     }
 
