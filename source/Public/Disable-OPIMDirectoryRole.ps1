@@ -92,7 +92,7 @@ function Disable-OPIMDirectoryRole {
             }
         }
         if ($RoleName) {
-            $ResolveParams = @{ Pillar = 'Directory'; Status = 'Active'; FilterParameter = 'Scope'; ErrorAction = 'Stop' }
+            $ResolveParams = @{ Pillar = 'Directory'; Status = 'Active'; Deactivatable = $true; FilterParameter = 'Scope'; ErrorAction = 'Stop' }
             if ($PSBoundParameters.ContainsKey('Scope')) { $ResolveParams.Scope = $Scope }
             try {
                 $Role = Resolve-OPIMSchedule -Name $RoleName @ResolveParams
@@ -106,6 +106,14 @@ function Disable-OPIMDirectoryRole {
         # Skip eligible-only schedules piped from Get-OPIMDirectoryRole -All
         if ($Role.PSObject.TypeNames -contains 'Omnicit.PIM.DirectoryEligibilitySchedule') {
             Write-Verbose "Skipping eligible-only directory role: $($Role.roleDefinition.displayName)"
+            return
+        }
+        # SECURITY 4: only an activation is deactivated. A permanent assignment -- listed by -Activated
+        # since the listings show what the portal shows, held directly or through a group -- is left
+        # as it is, named or piped (Test-OPIMSelfDeactivatable).
+        $Refusal = Get-OPIMDeactivationRefusal -InputObject $Role -Label (Get-OPIMScheduleName -Pillar Directory -InputObject $Role).Label
+        if ($Refusal) {
+            $PSCmdlet.WriteWarning($Refusal)
             return
         }
 

@@ -20,6 +20,11 @@ Describe 'Enable-OPIMAzureRole' {
     BeforeAll {
         $script:RequestJson = Get-Content -Raw -LiteralPath "$PSScriptRoot/../TestHelpers/ArmResponse/roleAssignmentScheduleRequest.json"
 
+        # The signed-in account, as Initialize-OPIMAuth keeps it: a self-activation names this object id
+        # as its principal, whatever principal the eligibility names (SECURITY 4). It equals the
+        # principal of the fakes' direct eligibilities.
+        InModuleScope Omnicit.PIM { $script:_OPIMAuthState = @{ ObjectId = 'principal-001' } }
+
         # The path suffix of the request that the New-Guid mock names, after the scope.
         $script:RequestSuffix = '/providers/Microsoft.Authorization/roleAssignmentScheduleRequests/66666666-6666-6666-6666-666666666666?api-version=2020-10-01'
 
@@ -72,6 +77,10 @@ Describe 'Enable-OPIMAzureRole' {
                 RoleDefinitionDisplayName = $RoleName
             }
             $TypeName = if ($Active) { 'Omnicit.PIM.AzureAssignmentScheduleInstance' } else { 'Omnicit.PIM.AzureEligibilitySchedule' }
+            if ($Active) {
+                # An active row carries its assignment type, as the converter makes it: an activation.
+                $Post | Add-Member -NotePropertyName AssignmentType -NotePropertyValue 'Activated'
+            }
             $Post.PSObject.TypeNames.Insert(0, $TypeName)
             $Post
         }
@@ -249,11 +258,13 @@ Describe 'Enable-OPIMAzureRole' {
             $fakeRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureEligibilitySchedule')
         }
 
-        It 'sends the request at the piped role scope for the piped principal' {
+        It 'sends the request at the piped role scope for the signed-in user, not the piped principal' {
+            # SECURITY 4: a self-activation names the signed-in account (the auth state's ObjectId,
+            # principal-001 here), whatever principal the piped eligibility names.
             $fakeRole | Enable-OPIMAzureRole
             Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMArmRequest -Times 1 -Exactly -Scope It -ParameterFilter {
                 $Method -eq 'PUT' -and $Path -ceq ('/subscriptions/sub-002' + $script:RequestSuffix) -and
-                $Body.properties.principalId -ceq 'principal-002' -and
+                $Body.properties.principalId -ceq 'principal-001' -and
                 $Body.properties.roleDefinitionId -ceq '/providers/Microsoft.Authorization/roleDefinitions/role-def-002'
             }
         }
@@ -2350,5 +2361,58 @@ Describe 'Enable-OPIMAzureRole' {
             @($Warns).Count | Should -Be 0
             @($Result).Count | Should -Be 0
         }
+    }
+
+    Context 'When the eligibility is held through a group (SECURITY 4)' {
+        # Measured live 2026-12-03: an eligibility held through a group names the group as its
+        # principal, and ARM refuses a SelfActivate that names the group (InsufficientPermissions). The
+        # request names the signed-in user instead, and still links exactly the one eligibility.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            Mock -ModuleName Omnicit.PIM New-Guid { [guid]'66666666-6666-6666-6666-666666666666' }
+            $GroupHeld = New-AzurePost -Name 'azure-grp-001' -DefinitionId 'role-def-monitoring' -RoleName 'Monitoring Reader' -ScopeId '/subscriptions/sub-001/resourceGroups/rg-one' -ScopeName 'rg-one'
+            $GroupHeld.PrincipalId = 'group-001'
+            $GroupHeld | Add-Member -NotePropertyName PrincipalType -NotePropertyValue 'Group'
+            $Recorded = @{ Puts = [System.Collections.Generic.List[object]]::new() }
+            Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole { @() } -ParameterFilter { $Activated }
+            Mock -ModuleName Omnicit.PIM Invoke-OPIMArmRequest {
+                $Recorded.Puts.Add([pscustomobject]@{ Path = $Path; Body = $Body })
+                & $script:NewArmRequest '66666666-6666-6666-6666-666666666666' '/subscriptions/sub-001/resourceGroups/rg-one' 'Provisioned' 'azure-grp-001'
+            } -ParameterFilter { $Method -eq 'PUT' }
+        }
+        BeforeEach {
+            $Recorded.Puts.Clear()
+            InModuleScope Omnicit.PIM { $script:_OPIMAuthState = @{ ObjectId = 'user-001' } }
+        }
+        AfterEach {
+            InModuleScope Omnicit.PIM { $script:_OPIMAuthState = @{ ObjectId = 'principal-001' } }
+        }
+
+        It 'names the signed-in user as the principal, never the group, and links the one eligibility' {
+            $null = $GroupHeld | Enable-OPIMAzureRole -Justification 'test' -WarningAction SilentlyContinue
+            $Recorded.Puts | Should -HaveCount 1
+            $Recorded.Puts[0].Body.properties.principalId | Should -BeExactly 'user-001'
+            $Recorded.Puts[0].Body.properties.linkedRoleEligibilityScheduleId | Should -BeExactly 'azure-grp-001'
+            $Recorded.Puts[0].Body.properties.roleDefinitionId | Should -BeExactly 'role-def-monitoring'
+        }
+
+        It 'names the signed-in user for a direct eligibility too' {
+            $Direct = New-AzurePost -Name 'azure-dir-001' -DefinitionId 'role-def-reader' -RoleName 'Reader' -ScopeId '/subscriptions/sub-001/resourceGroups/rg-one' -ScopeName 'rg-one'
+            $Direct.PrincipalId = 'user-001'
+            $null = $Direct | Enable-OPIMAzureRole -Justification 'test' -WarningAction SilentlyContinue
+            $Recorded.Puts[0].Body.properties.principalId | Should -BeExactly 'user-001'
+        }
+
+        It 'sends nothing and writes one error when the signed-in account has no object id' {
+            InModuleScope Omnicit.PIM { $script:_OPIMAuthState = @{ ObjectId = '' } }
+            $null = $GroupHeld | Enable-OPIMAzureRole -Justification 'test' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Recorded.Puts | Should -HaveCount 0
+            @($Errs).Count | Should -Be 1
+            "$($Errs[0])" | Should -BeLike "*the signed-in account's object id is not known, so no request was sent."
+        }
+    }
+
+    AfterAll {
+        InModuleScope Omnicit.PIM { $script:_OPIMAuthState = $null }
     }
 }

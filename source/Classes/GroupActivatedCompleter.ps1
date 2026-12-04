@@ -22,8 +22,9 @@ class GroupActivatedCompleter : IArgumentCompleter {
             Write-Progress -Id 51806 -Activity 'Get Activated PIM Groups' -Status 'Fetching from Azure' -PercentComplete 1
             # -WarningAction SilentlyContinue: the Microsoft Graph sign-in behind Get-OPIMEntraIDGroup can warn
             # (an AZURE_AUTHORITY_HOST that names another authority), which tab completion must not print into
-            # the prompt.
-            $Listed = @(& ([scriptblock]::Create('Get-OPIMEntraIDGroup -Activated -WarningAction SilentlyContinue')))
+            # the prompt. Only what Disable- can deactivate is offered: the listing stamps CanDeactivate
+            # (Test-OPIMSelfDeactivatable) on every active row, and a permanent assignment carries $false.
+            $Listed = @(& ([scriptblock]::Create('Get-OPIMEntraIDGroup -Activated -WarningAction SilentlyContinue | Where-Object CanDeactivate')))
             [List[CompletionResult]]$Result = @(
                 Get-OPIMCompletionText -Pillar Group -InputObject $Listed -WordToComplete $WordToComplete `
                     -FakeBoundParameters $FakeBoundParameters -CommandName $CommandName

@@ -41,6 +41,7 @@ Describe 'Disable-OPIMEntraIDGroup' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeGroup = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id          = 'instance-001'
                 accessId    = 'member'
                 groupId     = 'group-001'
@@ -97,6 +98,7 @@ Describe 'Disable-OPIMEntraIDGroup' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeGroup = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id          = 'instance-002'
                 accessId    = 'owner'
                 groupId     = 'group-002'
@@ -143,6 +145,7 @@ Describe 'Disable-OPIMEntraIDGroup' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeGroup = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id          = 'instance-001'
                 accessId    = 'member'
                 groupId     = 'group-001'
@@ -163,6 +166,7 @@ Describe 'Disable-OPIMEntraIDGroup' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeGroup = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id          = 'instance-001'
                 accessId    = 'member'
                 groupId     = 'group-001'
@@ -192,6 +196,7 @@ Describe 'Disable-OPIMEntraIDGroup' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeGroup = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id          = 'instance-001'
                 accessId    = 'member'
                 groupId     = 'group-001'
@@ -223,6 +228,7 @@ Describe 'Disable-OPIMEntraIDGroup' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeGroup = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id          = 'instance-004'
                 accessId    = 'member'
                 groupId     = 'group-004'
@@ -258,6 +264,7 @@ Describe 'Disable-OPIMEntraIDGroup' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $FakeActive = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id          = 'instance-005'
                 accessId    = 'member'
                 groupId     = 'group-002'
@@ -863,6 +870,46 @@ Describe 'Disable-OPIMEntraIDGroup' {
             @($Result).Count | Should -Be 0
             $Errs[-1].FullyQualifiedErrorId | Should -BeExactly 'ActivationRequestFailed,Disable-OPIMEntraIDGroup'
             $Errs[-1].Exception.Message | Should -BeLike '*ended with no status*'
+        }
+    }
+
+    Context 'When a permanent assignment is piped or named (portal parity)' {
+        # -Activated lists permanent memberships and ownerships too, as the portal does. Piping the
+        # listing into this cmdlet deactivates the activations and leaves the permanent ones as they are.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            Mock -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest {
+                return @{ id = 'deact-req-301'; action = 'selfDeactivate'; status = 'Revoked'; accessId = 'member'; groupId = 'group-302' }
+            } -ParameterFilter { $Method -eq 'POST' }
+            $Permanent = New-GroupPost -Id 'perm-301' -GroupId 'group-301' -Name 'Team M365' -AccessId 'owner' -Active
+            $Permanent.assignmentType = 'assigned'
+            $Activation = New-GroupPost -Id 'act-302' -GroupId 'group-302' -Name 'Ops' -AccessId 'member' -Active
+        }
+
+        It 'sends no request for a piped permanent ownership and warns that it is left as it is' {
+            $Permanent | Disable-OPIMEntraIDGroup -WarningAction SilentlyContinue -WarningVariable Seen
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter { $Method -eq 'POST' }
+            ($Seen | Select-Object -First 1).Message | Should -BeLike '*is a permanent assignment (State Assigned), not an activation, so it is left as it is and no request was sent.*'
+        }
+
+        It 'deactivates only the activation when the listing is piped' {
+            @($Permanent, $Activation) | Disable-OPIMEntraIDGroup -WarningAction SilentlyContinue
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Method -eq 'POST' -and $Body.groupId -eq 'group-302'
+            }
+        }
+
+        It 'sends no request for an -Identity that names a permanent ownership' {
+            Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup { $Permanent }
+            Disable-OPIMEntraIDGroup -Identity 'perm-301' -WarningAction SilentlyContinue -WarningVariable Seen
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 0 -Exactly -Scope It -ParameterFilter { $Method -eq 'POST' }
+            $Seen | Should -HaveCount 1
+        }
+
+        It 'resolves a name among the activations only' {
+            Mock -ModuleName Omnicit.PIM Resolve-OPIMSchedule { $Activation }
+            Disable-OPIMEntraIDGroup -GroupName 'Ops'
+            Should -Invoke -ModuleName Omnicit.PIM Resolve-OPIMSchedule -Times 1 -Exactly -Scope It -ParameterFilter { $Deactivatable -and $Status -eq 'Active' }
         }
     }
 

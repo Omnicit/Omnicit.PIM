@@ -18,20 +18,22 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader><Label>EndDateTime</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Resource</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Resource type</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Condition</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>RoleDefinitionDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>ScopeDisplayName</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>MemberType</PropertyName></TableColumnItem>
-              <TableColumnItem><ScriptBlock>if ($_.EndDateTime) { $_.EndDateTime } else { 'Never' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>ResourceType</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.Condition) { 'Yes' } else { 'None' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>
@@ -46,20 +48,24 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader><Label>EndDateTime</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Resource</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Resource type</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Condition</Label></TableColumnHeader>
+          <TableColumnHeader><Label>State</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>RoleDefinitionDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>ScopeDisplayName</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>AssignmentType</PropertyName></TableColumnItem>
-              <TableColumnItem><ScriptBlock>if ($_.EndDateTime) { $_.EndDateTime } else { 'Never' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>ResourceType</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.Condition) { 'Yes' } else { 'None' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>State</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>
@@ -106,20 +112,26 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader><Label>EndDateTime</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Resource</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Resource type</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Condition</Label></TableColumnHeader>
+          <TableColumnHeader><Label>State</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
               <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>RoleDefinitionDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>ScopeDisplayName</PropertyName></TableColumnItem>
-              <TableColumnItem><ScriptBlock>if ($_.EndDateTime) { $_.EndDateTime } else { 'Never' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>ResourceType</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.Condition) { 'Yes' } else { 'None' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>State</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>
@@ -138,20 +150,18 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Scope</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>RoleName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>Scope</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>MemberType</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>EndDateTime</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>
@@ -166,20 +176,20 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader><Label>EndDateTime</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Scope</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>State</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>RoleName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>Scope</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>MemberType</PropertyName></TableColumnItem>
-              <TableColumnItem><ScriptBlock>if ($_.EndDateTime) { $_.EndDateTime } else { 'Never' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>State</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>
@@ -226,22 +236,22 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader><Label>EndDateTime</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Scope</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>State</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
               <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>RoleName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>Scope</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>MemberType</PropertyName></TableColumnItem>
-              <TableColumnItem><ScriptBlock>if ($_.EndDateTime) { $_.EndDateTime } else { 'Never' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>State</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>
@@ -260,20 +270,18 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
+          <TableColumnHeader><Label>Group</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>GroupDisplayName</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>AccessId</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>MemberType</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>EndDateTime</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>switch ([string]$_.AccessId) { 'member' { 'Member' } 'owner' { 'Owner' } default { $_ } }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>
@@ -288,20 +296,20 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader><Label>EndDateTime</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Group</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>State</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>GroupDisplayName</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>AccessId</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>AssignmentType</PropertyName></TableColumnItem>
-              <TableColumnItem><ScriptBlock>if ($_.EndDateTime) { $_.EndDateTime } else { 'Never' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>switch ([string]$_.AccessId) { 'member' { 'Member' } 'owner' { 'Owner' } default { $_ } }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>State</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>
@@ -344,20 +352,22 @@
       <TableControl>
         <AutoSize />
         <TableHeaders>
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader />
-          <TableColumnHeader><Label>EndDateTime</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Status</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Group</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Role</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Membership</Label></TableColumnHeader>
+          <TableColumnHeader><Label>State</Label></TableColumnHeader>
+          <TableColumnHeader><Label>End time</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
               <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>PrincipalDisplayName</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>GroupDisplayName</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>AccessId</PropertyName></TableColumnItem>
-              <TableColumnItem><ScriptBlock>if ($_.EndDateTime) { $_.EndDateTime } else { 'Never' }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><ScriptBlock>switch ([string]$_.AccessId) { 'member' { 'Member' } 'owner' { 'Owner' } default { $_ } }</ScriptBlock></TableColumnItem>
+              <TableColumnItem><PropertyName>Membership</PropertyName></TableColumnItem>
+              <TableColumnItem><PropertyName>State</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ($_.EndTime) { $_.EndTime } else { 'Permanent' }</ScriptBlock></TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
         </TableRowEntries>

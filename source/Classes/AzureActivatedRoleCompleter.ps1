@@ -21,8 +21,10 @@ class AzureActivatedRoleCompleter : IArgumentCompleter {
             & ([scriptblock]::Create('Set-OPIMCompletionState -InProgress $true'))
             Write-Progress -Id 51806 -Activity 'Get Activated Azure Roles' -Status 'Fetching from Azure' -PercentComplete 1
             # -WarningAction SilentlyContinue: the Azure sign-in can warn (an AZURE_AUTHORITY_HOST that
-            # names another authority), which tab completion must not print into the prompt.
-            $Listed = @(& ([scriptblock]::Create('Get-OPIMAzureRole -Activated -WarningAction SilentlyContinue')))
+            # names another authority), which tab completion must not print into the prompt. Only what
+            # Disable- can deactivate is offered: the listing stamps CanDeactivate
+            # (Test-OPIMSelfDeactivatable) on every active row, and a permanent assignment carries $false.
+            $Listed = @(& ([scriptblock]::Create('Get-OPIMAzureRole -Activated -WarningAction SilentlyContinue | Where-Object CanDeactivate')))
             [List[CompletionResult]]$Result = @(
                 Get-OPIMCompletionText -Pillar Azure -InputObject $Listed -WordToComplete $WordToComplete `
                     -FakeBoundParameters $FakeBoundParameters -CommandName $CommandName

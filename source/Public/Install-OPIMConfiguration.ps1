@@ -64,8 +64,9 @@ function Install-OPIMConfiguration {
     activated at another scope than its eligibility is refused when its link names the
     eligibility's scope -- the error LinkedEligibilityNotFound, and nothing stored -- and otherwise
     matches no eligible role, so pim activates nothing for it; one that names no eligibility is
-    refused the same way. Pipe the eligible role to activate it at its own scope. The other piped
-    objects still are stored. Each key is stored once, without regard to letter case, in the order
+    refused the same way. Pipe the eligible role to activate it at its own scope. A permanent
+    assignment (an active row whose State is Assigned, listed by -Activated) is not stored, with a
+    warning: pim has nothing to activate for it. The other piped objects still are stored. Each key is stored once, without regard to letter case, in the order
     first piped; an eligible role and its activation at its own scope are one key. Objects not
     matching a known Omnicit.PIM type are silently ignored.
     .PARAMETER Environment
@@ -131,6 +132,15 @@ function Install-OPIMConfiguration {
             }
         }
         if (-not $Pillar) { return }
+        # A permanent assignment -- an active row whose assignment type is not Activated, which -Activated
+        # lists since the listings show what the portal shows -- is no post that pim activates or unpim
+        # deactivates (Test-OPIMSelfDeactivatable). It is skipped with a warning; the other piped objects
+        # are stored.
+        $TypeProperty = $InputObject.PSObject.Properties['assignmentType']
+        if ($TypeProperty -and $TypeProperty.Value -and -not (Test-OPIMSelfDeactivatable -InputObject $InputObject)) {
+            $PSCmdlet.WriteWarning("$((Get-OPIMScheduleName -Pillar $Pillar -InputObject $InputObject).Label) is a permanent assignment, not an activation, so it is not stored: pim has nothing to activate for it.")
+            return
+        }
         # OPIM-22: an active Azure role that names no eligibility, or names it at another scope, is refused
         # by the key helper with LinkedEligibilityNotFound; it is written and skipped, and the other piped
         # objects are stored.

@@ -44,6 +44,14 @@ function Resolve-OPIMSchedule {
     The filter parameters the calling command offers, so that an AmbiguousName message suggests
     only what the user can type.
 
+    .PARAMETER Deactivatable
+    With -Status Active, for the Disable- cmdlets: only the rows Test-OPIMSelfDeactivatable admits
+    (the activations) are candidates. A name that matches only a permanent assignment is refused
+    with ActiveRoleNotFound, whose message says it is assigned permanently. Without it, the active
+    rows of one post -- one role at one scope, or one group and access type, held as an activation
+    and permanently, or directly and through a group -- are one candidate, and all of them are
+    returned, as the portal lists them.
+
     .EXAMPLE
     Resolve-OPIMSchedule -Pillar Azure -Name 'Reader' -Scope '/subscriptions/sub-001/resourceGroups/rg-one' -FilterParameter Scope
 
@@ -59,7 +67,8 @@ function Resolve-OPIMSchedule {
         [ValidateScript({ $_ -eq '/' -or -not $_.EndsWith('/') }, ErrorMessage = "The scope '{0}' ends with '/'. Give it without the trailing slash; only the root scope is written '/'.")]
         [string]$Scope,
         [ValidateSet('member', 'owner')][string]$AccessType,
-        [string[]]$FilterParameter = @()
+        [string[]]$FilterParameter = @(),
+        [switch]$Deactivatable
     )
     $Filters = @{}
     if ($PSBoundParameters.ContainsKey('Scope'))      { $Filters.Scope = $Scope }
@@ -82,13 +91,40 @@ function Resolve-OPIMSchedule {
         throw $PSItem
     }
 
+    # -Deactivatable (the Disable- cmdlets): only an activation can be named. A permanent assignment
+    # is kept aside, so a name that matches nothing else is reported as permanent, not as not found.
+    $Permanent = @()
+    if ($Deactivatable) {
+        $Permanent = @($Items | Where-Object { -not (Test-OPIMSelfDeactivatable -InputObject $PSItem) })
+        $Items = @($Items | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
+    }
+
     $Found = @(Find-OPIMScheduleMatch -Pillar $Pillar -Name $Name -InputObject $Items @Filters)
 
-    # An eligible post and an active post for the same name are two states, not two candidates.
+    # An eligible post and an active post for the same name are two states, not two candidates. Within
+    # the active state, rows of one post -- one role at one scope, or one group and access type -- are
+    # one candidate too: the portal lists an activation and a permanent assignment of the same post
+    # (held directly and through a group) as two rows, and a listing by name returns both. Eligible
+    # rows are compared one by one as before, so an activation never names two eligibilities, and so are
+    # the activations a Disable- cmdlet resolves among (-Deactivatable): it acts on exactly one.
+    $PostKey = {
+        param($Post)
+        $StatusProperty = $Post.PSObject.Properties['Status']
+        [string]$State = if ($StatusProperty) { $StatusProperty.Value } elseif ($Status -eq 'Active') { 'Active' } else { 'Eligible' }
+        # A key of its own: the row is never one candidate with another.
+        if ($State -ne 'Active' -or $Deactivatable) { return "$State|$([guid]::NewGuid())" }
+        switch ($Pillar) {
+            'Directory' { "Active|$($Post.roleDefinitionId)|$($Post.directoryScopeId)".ToLowerInvariant() }
+            'Group'     { "Active|$($Post.groupId)|$($Post.accessId)".ToLowerInvariant() }
+            'Azure'     { "Active|$($Post.RoleDefinitionId)|$($Post.ScopeId)".ToLowerInvariant() }
+        }
+    }
     $Ambiguous = if ($Status -eq 'Both') {
-        @($Found | Group-Object -Property { [string]$PSItem.Status } | Where-Object { $PSItem.Count -gt 1 }).Count -gt 0
+        @($Found | Group-Object -Property { [string]$PSItem.Status } | Where-Object {
+                @($PSItem.Group | ForEach-Object { & $PostKey $PSItem } | Sort-Object -Unique).Count -gt 1
+            }).Count -gt 0
     } else {
-        $Found.Count -gt 1
+        @($Found | ForEach-Object { & $PostKey $PSItem } | Sort-Object -Unique).Count -gt 1
     }
     if ($Ambiguous) {
         $PSCmdlet.ThrowTerminatingError((New-OPIMScheduleNameError -ErrorId AmbiguousName -Pillar $Pillar `
@@ -101,6 +137,10 @@ function Resolve-OPIMSchedule {
     }
 
     $Hint = @{}
+    if ($Deactivatable -and @(Find-OPIMScheduleMatch -Pillar $Pillar -Name $Name -InputObject $Permanent @Filters).Count -gt 0) {
+        # The name is held, but only permanently: never deactivated, and never called inactive.
+        $Hint.PermanentOnly = $true
+    }
     if ($Pillar -eq 'Group') {
         $Asked = if ($Filters.ContainsKey('AccessType')) { $AccessType } else { 'member' }
         $Other = if ($Asked -eq 'member') { 'owner' } else { 'member' }
@@ -111,7 +151,7 @@ function Resolve-OPIMSchedule {
         $Elsewhere = @(Find-OPIMScheduleMatch -Pillar $Pillar -Name $Name -InputObject $Items)
         if ($Elsewhere.Count -gt 0) { $Hint.OtherScope = $Elsewhere }
     }
-    if ($Status -eq 'Active') {
+    if ($Status -eq 'Active' -and -not $Hint.PermanentOnly) {
         # OPIM-40: an active name that is not active may still be eligible -- then it is already
         # deactivated. The hint is best effort: the active list WAS read, and a failed read of the
         # eligible list only leaves the hint out.

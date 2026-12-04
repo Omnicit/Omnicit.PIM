@@ -135,25 +135,32 @@ Describe 'Get-OPIMAzureRole' {
             Mock -ModuleName Omnicit.PIM Invoke-OPIMArmRequest { $InstResponse } -ParameterFilter { $Path -like '*/roleAssignmentScheduleInstances?*' }
         }
 
-        It 'filters out non-Activated assignment types and returns only Activated entries' {
-            $Result = Get-OPIMAzureRole -Activated
-            $Result | Should -HaveCount 1
-            $Result[0].AssignmentType | Should -Be 'Activated'
+        It 'returns every active row, the permanent assignment included (portal parity)' {
+            $Result = @(Get-OPIMAzureRole -Activated)
+            ($Result | ForEach-Object { "$($_.Name)=$($_.AssignmentType)" }) -join ',' |
+                Should -BeExactly 'inherited-001=Assigned,active-001=Activated'
         }
 
-        It 'keeps only the Activated instance of the fixture and drops the Assigned one' {
+        It 'marks only the activation as deactivatable' {
+            $Result = @(Get-OPIMAzureRole -Activated)
+            ($Result | ForEach-Object { "$($_.Name)=$($_.CanDeactivate)" }) -join ',' |
+                Should -BeExactly 'inherited-001=False,active-001=True'
+        }
+
+        It 'returns both instances of the fixture, the Assigned one not deactivatable' {
             Mock -ModuleName Omnicit.PIM Invoke-OPIMArmRequest { $InstFixture } -ParameterFilter { $Path -like '*/roleAssignmentScheduleInstances?*' }
             $Result = @(Get-OPIMAzureRole -Activated)
-            $Result | Should -HaveCount 1
-            $Result[0].Name | Should -BeExactly '55555555-5555-5555-5555-555555555557'
-            $Result[0].AssignmentType | Should -BeExactly 'Activated'
+            $Result | Should -HaveCount 2
+            ($Result | Where-Object Name -EQ '55555555-5555-5555-5555-555555555557').CanDeactivate | Should -BeTrue
+            ($Result | Where-Object Name -EQ '55555555-5555-5555-5555-555555555558').CanDeactivate | Should -BeFalse
         }
     }
 
     Context 'When -Activated reads the listing recorded live' {
         # The answer ARM gave to the roleAssignmentScheduleInstances listing in the live run of
         # docs/live-verification/feat-arm-transport-checklist.md, redacted: an Activated row, and the
-        # Assigned row ARM lists for a few minutes after an activation is revoked.
+        # Assigned row ARM lists for a few minutes after an activation is revoked. Both are listed, as
+        # the portal lists them; only the activation is deactivatable.
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             $RecordedDirectory = "$PSScriptRoot/../TestHelpers/ArmResponse"
@@ -164,8 +171,8 @@ Describe 'Get-OPIMAzureRole' {
             Mock -ModuleName Omnicit.PIM Invoke-OPIMArmRequest { $RecordedResponse } -ParameterFilter { $Path -like '*/roleAssignmentScheduleInstances?*' }
         }
 
-        It 'keeps only the Activated instance of the recorded listing' {
-            @($RecordedListing.value) | Should -HaveCount 2 -Because 'the recorded listing must carry both rows for the filter to have something to drop'
+        It 'returns both rows of the recorded listing and marks only the Activated one deactivatable' {
+            @($RecordedListing.value) | Should -HaveCount 2 -Because 'the recorded listing must carry both rows'
             $RecordedActivated | Should -HaveCount 1
             $RecordedAssigned | Should -HaveCount 1
 
@@ -174,12 +181,13 @@ Describe 'Get-OPIMAzureRole' {
             Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMArmRequest -Times 1 -Exactly -Scope It -ParameterFilter {
                 $Path -ceq '/providers/Microsoft.Authorization/roleAssignmentScheduleInstances?$filter=asTarget()&api-version=2020-10-01'
             }
-            $Result | Should -HaveCount 1
-            $Result[0].Name | Should -BeExactly $RecordedActivated[0].name
-            $Result[0].Id | Should -BeExactly $RecordedActivated[0].id
-            $Result[0].AssignmentType | Should -BeExactly 'Activated'
-            $Result[0].PSObject.TypeNames[0] | Should -BeExactly 'Omnicit.PIM.AzureAssignmentScheduleInstance'
-            @($Result | Where-Object Name -EQ $RecordedAssigned[0].name) | Should -HaveCount 0
+            $Result | Should -HaveCount 2
+            $Activation = @($Result | Where-Object Name -EQ $RecordedActivated[0].name)
+            $Activation | Should -HaveCount 1
+            $Activation[0].Id | Should -BeExactly $RecordedActivated[0].id
+            $Activation[0].CanDeactivate | Should -BeTrue
+            $Activation[0].PSObject.TypeNames[0] | Should -BeExactly 'Omnicit.PIM.AzureAssignmentScheduleInstance'
+            @($Result | Where-Object Name -EQ $RecordedAssigned[0].name)[0].CanDeactivate | Should -BeFalse
         }
     }
 
@@ -249,8 +257,13 @@ Describe 'Get-OPIMAzureRole' {
             Mock -ModuleName Omnicit.PIM Invoke-OPIMArmRequest { $InstFixture } -ParameterFilter { $Path -like '*/roleAssignmentScheduleInstances?*' }
 
             function Assert-SameProperty {
-                param($Actual, $Expected, [string[]]$Except = @())
-                ($Actual.PSObject.Properties.Name | Sort-Object) -join ',' | Should -BeExactly (($Expected.PSObject.Properties.Name | Sort-Object) -join ',')
+                # -Added: the properties the listing itself stamps on a row (CanDeactivate on an active
+                # one), which the converter does not make; every other property is the converter's. The
+                # note properties are compared: the type data's portal-parity ScriptProperties
+                # (Membership, State, EndTime, ResourceType, ViaGroup) are presentation on top of them.
+                param($Actual, $Expected, [string[]]$Except = @(), [string[]]$Added = @())
+                ($Actual.PSObject.Properties.Where({ $_.MemberType -eq 'NoteProperty' }).Name | Where-Object { $_ -notin $Added } | Sort-Object) -join ',' |
+                    Should -BeExactly (($Expected.PSObject.Properties.Name | Sort-Object) -join ',')
                 foreach ($Name in $Expected.PSObject.Properties.Name | Where-Object { $_ -notin $Except }) {
                     if ($null -eq $Expected.$Name) {
                         $null -eq $Actual.$Name | Should -BeTrue -Because "$Name is null in ARM's item"
@@ -280,10 +293,12 @@ Describe 'Get-OPIMAzureRole' {
                 ConvertFrom-OPIMArmSchedule -InputObject $Item -Kind AssignmentScheduleInstance
             }
             $Result = @(Get-OPIMAzureRole -Activated)
-            $Result | Should -HaveCount 1
-            Assert-SameProperty -Actual $Result[0] -Expected $Expected
+            $Result | Should -HaveCount 2
+            # CanDeactivate is stamped by the listing, not by the converter.
+            Assert-SameProperty -Actual $Result[0] -Expected $Expected -Added CanDeactivate
             $Result[0].EndDateTime.Kind | Should -Be 'Utc'
             $Result[0].AssignmentType | Should -BeExactly 'Activated'
+            $Result[0].CanDeactivate | Should -BeTrue
         }
 
         It 'returns the A4 properties of the -All rows, with Status as the state' {
@@ -296,22 +311,21 @@ Describe 'Get-OPIMAzureRole' {
                 ConvertFrom-OPIMArmSchedule -InputObject $Item -Kind AssignmentScheduleInstance
             }
             $Result = @(Get-OPIMAzureRole -All)
-            $Result | Should -HaveCount 3
-            Assert-SameProperty -Actual ($Result | Where-Object Status -EQ 'Active') -Expected $InstExpected -Except Status
+            $Result | Should -HaveCount 4
+            Assert-SameProperty -Actual ($Result | Where-Object Name -EQ $InstExpected.Name) -Expected $InstExpected -Except Status -Added CanDeactivate
             $Eligible = @($Result | Where-Object Status -EQ 'Eligible')
             $Eligible | Should -HaveCount 2
             Assert-SameProperty -Actual ($Eligible | Where-Object Name -EQ $EligExpected.Name) -Expected $EligExpected -Except Status
         }
 
-        It 'drops the Assigned instance with -All' {
+        It 'lists the Assigned instance with -All, not deactivatable' {
             # The fixture lists two instances: one Activated (...557) and one Assigned (...558), a
-            # permanent assignment the user cannot self-deactivate.
+            # permanent assignment the user cannot self-deactivate. Both are listed, as the portal does.
             @($InstFixture.value | Where-Object { $_.properties.assignmentType -eq 'Assigned' }).name |
-                Should -BeExactly '55555555-5555-5555-5555-555555555558' -Because 'the fixture must carry the Assigned instance the cmdlet drops'
+                Should -BeExactly '55555555-5555-5555-5555-555555555558' -Because 'the fixture must carry the Assigned instance'
             $Active = @(Get-OPIMAzureRole -All | Where-Object Status -EQ 'Active')
-            $Active | Should -HaveCount 1
-            $Active[0].Name | Should -BeExactly '55555555-5555-5555-5555-555555555557'
-            $Active[0].AssignmentType | Should -BeExactly 'Activated'
+            ($Active | ForEach-Object { "$($_.Name)=$($_.CanDeactivate)" }) -join ',' |
+                Should -BeExactly '55555555-5555-5555-5555-555555555557=True,55555555-5555-5555-5555-555555555558=False'
         }
     }
 
@@ -940,12 +954,11 @@ Describe 'Get-OPIMAzureRole' {
             Mock -ModuleName Omnicit.PIM Invoke-OPIMArmRequest { $InstResponse } -ParameterFilter { $Path -like '*/roleAssignmentScheduleInstances?*' }
         }
 
-        It 'returns only the active instance at -Scope when the root listing holds several scopes' {
+        It 'returns only the active instances at -Scope when the root listing holds several scopes' {
             $Result = @(Get-OPIMAzureRole -Activated -Scope '/subscriptions/sub-001/resourceGroups/rg-one')
-            $Result | Should -HaveCount 1
-            $Result[0].Name | Should -BeExactly 'active-rg-one'
+            ($Result | ForEach-Object { "$($_.Name)=$($_.AssignmentType)" }) -join ',' |
+                Should -BeExactly 'active-rg-one=Activated,assigned-rg-one=Assigned'
             $Result[0].ScopeId | Should -BeExactly '/subscriptions/sub-001/resourceGroups/rg-one'
-            $Result[0].AssignmentType | Should -BeExactly 'Activated'
             $Result[0].PSObject.TypeNames[0] | Should -BeExactly 'Omnicit.PIM.AzureAssignmentScheduleInstance'
         }
 
@@ -957,13 +970,13 @@ Describe 'Get-OPIMAzureRole' {
 
         It 'returns every active instance at the root without -Scope, from one read' {
             $Result = @(Get-OPIMAzureRole -Activated)
-            $Result | Should -HaveCount 3
+            $Result | Should -HaveCount 4
             Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMArmRequest -Times 1 -Exactly -Scope It
         }
 
         It 'returns every active instance for -Scope ''/'', which has always meant every scope' {
             $Result = @(Get-OPIMAzureRole -Activated -Scope '/')
-            $Result | Should -HaveCount 3
+            $Result | Should -HaveCount 4
         }
 
         It 'compares the scope without regard to case' {

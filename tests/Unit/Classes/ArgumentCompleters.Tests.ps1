@@ -15,6 +15,7 @@ Describe 'AzureActivatedRoleCompleter' {
         It 'returns a completion result for each role' {
             Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole {
                 [PSCustomObject]@{
+                    CanDeactivate = $true
                     RoleDefinitionDisplayName = 'Contributor'
                     ScopeDisplayName          = 'My Subscription'
                     Name                      = 'elig-001'
@@ -30,8 +31,8 @@ Describe 'AzureActivatedRoleCompleter' {
         It 'filters results when WordToComplete is specified' {
             Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole {
                 @(
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = 'Contributor'; ScopeDisplayName = 'My Subscription'; Name = 'elig-001' },
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = 'Reader';      ScopeDisplayName = 'My Subscription'; Name = 'elig-002' }
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Contributor'; ScopeDisplayName = 'My Subscription'; Name = 'elig-001' },
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Reader';      ScopeDisplayName = 'My Subscription'; Name = 'elig-002' }
                 )
             }
             InModuleScope Omnicit.PIM {
@@ -46,9 +47,9 @@ Describe 'AzureActivatedRoleCompleter' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole {
                 @(
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = 'Reader'; ScopeId = '/subscriptions/sub-001/resourceGroups/rg-one'; ScopeDisplayName = 'rg-one'; Name = 'inst-001' }
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = 'Reader'; ScopeId = '/subscriptions/sub-001/resourceGroups/rg-two'; ScopeDisplayName = 'rg-two'; Name = 'inst-002' }
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = 'Contributor'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-003' }
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Reader'; ScopeId = '/subscriptions/sub-001/resourceGroups/rg-one'; ScopeDisplayName = 'rg-one'; Name = 'inst-001' }
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Reader'; ScopeId = '/subscriptions/sub-001/resourceGroups/rg-two'; ScopeDisplayName = 'rg-two'; Name = 'inst-002' }
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Contributor'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-003' }
                 )
             } -ParameterFilter { $Activated }
         }
@@ -76,9 +77,9 @@ Describe 'AzureActivatedRoleCompleter' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole {
                 @(
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = "O'Brien Reader"; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-004' }
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = 'Reader [Preview]'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-005' }
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = 'Reader X'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-006' }
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = "O'Brien Reader"; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-004' }
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Reader [Preview]'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-005' }
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Reader X'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-006' }
                 )
             } -ParameterFilter { $Activated }
         }
@@ -112,7 +113,7 @@ Describe 'AzureActivatedRoleCompleter' {
                     $PesterBoundParameters['WarningAction']
                 } else { 'Continue' }
                 Microsoft.PowerShell.Utility\Write-Warning 'AZURE_AUTHORITY_HOST names another authority.'
-                [PSCustomObject]@{ RoleDefinitionDisplayName = 'Contributor'; ScopeDisplayName = 'My Subscription'; Name = 'inst-001' }
+                [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Contributor'; ScopeDisplayName = 'My Subscription'; Name = 'inst-001' }
             }
             $Output = InModuleScope Omnicit.PIM {
                 $Completer = [AzureActivatedRoleCompleter]::new()
@@ -122,6 +123,22 @@ Describe 'AzureActivatedRoleCompleter' {
             (@($Output | Where-Object { $_ -is [System.Management.Automation.CompletionResult] }).Count) | Should -Be 1
             Should -Invoke -ModuleName Omnicit.PIM Get-OPIMAzureRole -Times 1 -Exactly -Scope It -ParameterFilter {
                 $Activated -and $PesterBoundParameters['WarningAction'] -eq 'SilentlyContinue'
+            }
+        }
+    }
+
+    Context 'When the active list holds a permanent assignment (portal parity)' {
+        It 'offers only the activations, which Disable-OPIMAzureRole can deactivate' {
+            Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole {
+                @(
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Reader'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-011' }
+                    [PSCustomObject]@{ CanDeactivate = $false; RoleDefinitionDisplayName = 'Monitoring Reader'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-012' }
+                )
+            } -ParameterFilter { $Activated }
+            InModuleScope Omnicit.PIM {
+                $Completer = [AzureActivatedRoleCompleter]::new()
+                $Result = $Completer.CompleteArgument('Disable-OPIMAzureRole', 'RoleName', '', $null, @{})
+                (@($Result.CompletionText) -join '|') | Should -Be "'Reader'"
             }
         }
     }
@@ -287,7 +304,8 @@ Describe 'DirectoryActivatedRoleCompleter' {
         It 'returns a completion result for each role' {
             Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole {
                 [PSCustomObject]@{
-                    roleDefinition   = [PSCustomObject]@{ displayName = 'Global Administrator' }
+                    CanDeactivate = $true
+                    roleDefinition   = [PSCustomObject]@{ CanDeactivate = $true; displayName = 'Global Administrator' }
                     directoryScopeId = '/'
                     id               = 'inst-001'
                 }
@@ -304,9 +322,10 @@ Describe 'DirectoryActivatedRoleCompleter' {
         It 'offers the bare display name of a role that is unique' {
             Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole {
                 [PSCustomObject]@{
-                    roleDefinition   = [PSCustomObject]@{ displayName = 'User Administrator' }
+                    CanDeactivate = $true
+                    roleDefinition   = [PSCustomObject]@{ CanDeactivate = $true; displayName = 'User Administrator' }
                     directoryScopeId = '/administrativeUnits/au-001'
-                    directoryScope   = [PSCustomObject]@{ displayName = 'Finance AU' }
+                    directoryScope   = [PSCustomObject]@{ CanDeactivate = $true; displayName = 'Finance AU' }
                     id               = 'inst-002'
                 }
             }
@@ -322,9 +341,9 @@ Describe 'DirectoryActivatedRoleCompleter' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole {
                 @(
-                    [PSCustomObject]@{ roleDefinition = [PSCustomObject]@{ displayName = 'User Administrator' }; directoryScopeId = '/'; id = 'inst-001' }
-                    [PSCustomObject]@{ roleDefinition = [PSCustomObject]@{ displayName = 'User Administrator' }; directoryScopeId = '/administrativeUnits/au-001'; directoryScope = [PSCustomObject]@{ displayName = 'Finance AU' }; id = 'inst-002' }
-                    [PSCustomObject]@{ roleDefinition = [PSCustomObject]@{ displayName = 'Global Reader' }; directoryScopeId = '/'; id = 'inst-003' }
+                    [PSCustomObject]@{ CanDeactivate = $true; roleDefinition = [PSCustomObject]@{ displayName = 'User Administrator' }; directoryScopeId = '/'; id = 'inst-001' }
+                    [PSCustomObject]@{ CanDeactivate = $true; roleDefinition = [PSCustomObject]@{ displayName = 'User Administrator' }; directoryScopeId = '/administrativeUnits/au-001'; directoryScope = [PSCustomObject]@{ displayName = 'Finance AU' }; id = 'inst-002' }
+                    [PSCustomObject]@{ CanDeactivate = $true; roleDefinition = [PSCustomObject]@{ displayName = 'Global Reader' }; directoryScopeId = '/'; id = 'inst-003' }
                 )
             } -ParameterFilter { $Activated }
         }
@@ -359,9 +378,9 @@ Describe 'DirectoryActivatedRoleCompleter' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole {
                 @(
-                    [PSCustomObject]@{ roleDefinition = [PSCustomObject]@{ displayName = "O'Brien Reader" }; directoryScopeId = '/'; id = 'inst-004' }
-                    [PSCustomObject]@{ roleDefinition = [PSCustomObject]@{ displayName = 'Reader [Preview]' }; directoryScopeId = '/'; id = 'inst-005' }
-                    [PSCustomObject]@{ roleDefinition = [PSCustomObject]@{ displayName = 'Reader X' }; directoryScopeId = '/'; id = 'inst-006' }
+                    [PSCustomObject]@{ CanDeactivate = $true; roleDefinition = [PSCustomObject]@{ displayName = "O'Brien Reader" }; directoryScopeId = '/'; id = 'inst-004' }
+                    [PSCustomObject]@{ CanDeactivate = $true; roleDefinition = [PSCustomObject]@{ displayName = 'Reader [Preview]' }; directoryScopeId = '/'; id = 'inst-005' }
+                    [PSCustomObject]@{ CanDeactivate = $true; roleDefinition = [PSCustomObject]@{ displayName = 'Reader X' }; directoryScopeId = '/'; id = 'inst-006' }
                 )
             } -ParameterFilter { $Activated }
         }
@@ -394,7 +413,7 @@ Describe 'DirectoryActivatedRoleCompleter' {
                     $PesterBoundParameters['WarningAction']
                 } else { 'Continue' }
                 Microsoft.PowerShell.Utility\Write-Warning 'The scope of the role could not be read.'
-                [PSCustomObject]@{ roleDefinition = [PSCustomObject]@{ displayName = 'Global Reader' }; directoryScopeId = '/administrativeUnits/au-001'; id = 'inst-001' }
+                [PSCustomObject]@{ CanDeactivate = $true; roleDefinition = [PSCustomObject]@{ displayName = 'Global Reader' }; directoryScopeId = '/administrativeUnits/au-001'; id = 'inst-001' }
             }
             $Output = InModuleScope Omnicit.PIM {
                 $Completer = [DirectoryActivatedRoleCompleter]::new()
@@ -579,7 +598,8 @@ Describe 'GroupActivatedCompleter' {
         It 'returns a completion result for each group' {
             Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup {
                 [PSCustomObject]@{
-                    group    = [PSCustomObject]@{ displayName = 'Finance Team' }
+                    CanDeactivate = $true
+                    group    = [PSCustomObject]@{ CanDeactivate = $true; displayName = 'Finance Team' }
                     accessId = 'member'
                     id       = 'inst-001'
                 }
@@ -594,8 +614,8 @@ Describe 'GroupActivatedCompleter' {
         It 'filters results when WordToComplete is specified' {
             Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup {
                 @(
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'Finance Team' }; accessId = 'member'; id = 'inst-001' },
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'DevOps Team'  }; accessId = 'owner';  id = 'inst-002' }
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'Finance Team' }; accessId = 'member'; id = 'inst-001' },
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'DevOps Team'  }; accessId = 'owner';  id = 'inst-002' }
                 )
             }
             InModuleScope Omnicit.PIM {
@@ -610,9 +630,9 @@ Describe 'GroupActivatedCompleter' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup {
                 @(
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'opim-grp' }; accessId = 'member'; id = 'grp-inst-001' }
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'opim-grp' }; accessId = 'owner'; id = 'grp-inst-002' }
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'Finance Team' }; accessId = 'member'; id = 'grp-inst-003' }
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'opim-grp' }; accessId = 'member'; id = 'grp-inst-001' }
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'opim-grp' }; accessId = 'owner'; id = 'grp-inst-002' }
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'Finance Team' }; accessId = 'member'; id = 'grp-inst-003' }
                 )
             } -ParameterFilter { $Activated }
         }
@@ -639,9 +659,9 @@ Describe 'GroupActivatedCompleter' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup {
                 @(
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = "O'Brien Team" }; accessId = 'member'; id = 'grp-inst-004' }
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'Team [Preview]' }; accessId = 'member'; id = 'grp-inst-005' }
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'Team X' }; accessId = 'member'; id = 'grp-inst-006' }
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = "O'Brien Team" }; accessId = 'member'; id = 'grp-inst-004' }
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'Team [Preview]' }; accessId = 'member'; id = 'grp-inst-005' }
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'Team X' }; accessId = 'member'; id = 'grp-inst-006' }
                 )
             } -ParameterFilter { $Activated }
         }
@@ -675,7 +695,7 @@ Describe 'GroupActivatedCompleter' {
                     $PesterBoundParameters['WarningAction']
                 } else { 'Continue' }
                 Microsoft.PowerShell.Utility\Write-Warning 'AZURE_AUTHORITY_HOST names another authority.'
-                [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'Finance Team' }; accessId = 'member'; id = 'inst-001' }
+                [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'Finance Team' }; accessId = 'member'; id = 'inst-001' }
             }
             $Output = InModuleScope Omnicit.PIM {
                 $Completer = [GroupActivatedCompleter]::new()
@@ -847,9 +867,9 @@ Describe 'The six completer classes' {
         @{ Class = 'GroupActivatedCompleter'; Pillar = 'Group'; Command = 'Disable-OPIMEntraIDGroup'; Listed = 'True' }
         @{ Class = 'GroupEligibleCompleter'; Pillar = 'Group'; Command = 'Enable-OPIMEntraIDGroup'; Listed = 'False' }
     ) {
-        Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole { [PSCustomObject]@{ Activated = [bool]$Activated } }
-        Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { [PSCustomObject]@{ Activated = [bool]$Activated } }
-        Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup { [PSCustomObject]@{ Activated = [bool]$Activated } }
+        Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole { [PSCustomObject]@{ Activated = [bool]$Activated; CanDeactivate = $true } }
+        Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { [PSCustomObject]@{ Activated = [bool]$Activated; CanDeactivate = $true } }
+        Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup { [PSCustomObject]@{ Activated = [bool]$Activated; CanDeactivate = $true } }
         Mock -ModuleName Omnicit.PIM Get-OPIMCompletionText {
             "'{0}|{1}|{2}|{3}|{4}'" -f $Pillar, $WordToComplete, $CommandName, $FakeBoundParameters['Scope'], (@($InputObject).Activated -join ',')
         }
@@ -1027,7 +1047,7 @@ Describe 'TabExpansion2' {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole {
                 @(
-                    [PSCustomObject]@{ roleDefinition = [PSCustomObject]@{ displayName = 'Global Reader' }; directoryScopeId = '/'; id = 'inst-001' }
+                    [PSCustomObject]@{ CanDeactivate = $true; roleDefinition = [PSCustomObject]@{ displayName = 'Global Reader' }; directoryScopeId = '/'; id = 'inst-001' }
                 )
             } -ParameterFilter { $Activated }
             $Line = 'Disable-OPIMDirectoryRole -RoleName '
@@ -1068,7 +1088,7 @@ Describe 'TabExpansion2' {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup {
                 @(
-                    [PSCustomObject]@{ group = [PSCustomObject]@{ displayName = 'Finance Team' }; accessId = 'member'; id = 'grp-inst-001' }
+                    [PSCustomObject]@{ CanDeactivate = $true; group = [PSCustomObject]@{ displayName = 'Finance Team' }; accessId = 'member'; id = 'grp-inst-001' }
                 )
             } -ParameterFilter { $Activated }
             $Line = 'Disable-OPIMEntraIDGroup -GroupName '
@@ -1115,7 +1135,7 @@ Describe 'TabExpansion2' {
             Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
             Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole {
                 @(
-                    [PSCustomObject]@{ RoleDefinitionDisplayName = 'Reader'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-001' }
+                    [PSCustomObject]@{ CanDeactivate = $true; RoleDefinitionDisplayName = 'Reader'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'Subscription One'; Name = 'inst-001' }
                 )
             } -ParameterFilter { $Activated }
             $Line = 'Disable-OPIMAzureRole -RoleName '

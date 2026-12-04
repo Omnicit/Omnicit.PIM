@@ -80,6 +80,12 @@ function New-OPIMScheduleNameError {
     whatever filter parameters the caller offers. It changes nothing in the records that find
     nothing.
 
+    .PARAMETER PermanentOnly
+    For ActiveRoleNotFound from a Disable- cmdlet: the name matches only a permanent assignment
+    (State Assigned), which the listings show as active but which the user cannot deactivate. The
+    message says it is assigned permanently and when it ends. It takes the place of -ActiveForm and
+    -AlreadyInactive, and of the advice to give the display name as the listing shows it.
+
     .EXAMPLE
     New-OPIMScheduleNameError -ErrorId AmbiguousName -Pillar Azure -Name 'Reader' -Candidate $Found -FilterParameter Scope
 
@@ -101,7 +107,8 @@ function New-OPIMScheduleNameError {
         [switch]$AlreadyInactive,
         [AllowEmptyCollection()][object[]]$ActiveForm = @(),
         [switch]$Configuration,
-        [switch]$JustDeactivated
+        [switch]$JustDeactivated,
+        [switch]$PermanentOnly
     )
     $Noun = @{ Directory = 'directory role'; Group = 'group assignment'; Azure = 'Azure role' }[$Pillar]
     $Listing = @{ Directory = 'Get-OPIMDirectoryRole'; Group = 'Get-OPIMEntraIDGroup'; Azure = 'Get-OPIMAzureRole' }[$Pillar]
@@ -163,6 +170,9 @@ function New-OPIMScheduleNameError {
             # assignment is gone -- deactivated moments ago, which the list shows only later.
             $Service = if ($Pillar -eq 'Azure') { 'Azure Resource Manager' } else { 'Microsoft Graph' }
             $Parts.Add("$Service reports that it does not exist: it was deactivated moments ago, and the list of active assignments can still show it for a short while.")
+        } elseif ($PermanentOnly) {
+            # A permanent assignment is listed as active but is never the user's to deactivate.
+            $Parts.Add('It is assigned permanently (State Assigned), not activated, so it cannot be deactivated: it ends when its assignment, or the group membership that gives it, ends.')
         } elseif ($ActiveForm.Count -gt 0) {
             # The post is active under another key: it is never also called deactivated.
             $Forms = @($ActiveForm | ForEach-Object { Get-OPIMScheduleName -Pillar $Pillar -InputObject $PSItem })

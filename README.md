@@ -304,8 +304,12 @@ Connect-OPIM -TenantId 'contoso.onmicrosoft.com'     # specific tenant
 # List eligible roles
 Get-OPIMDirectoryRole
 
-# List your active role activations (a permanent assignment is not listed)
+# List every active role, as the portal's Active assignments tab: your activations and your
+# permanent assignments, direct or through a group (State, Membership and CanDeactivate tell them apart)
 Get-OPIMDirectoryRole -Activated
+
+# Only what you can deactivate
+Get-OPIMDirectoryRole -Activated | Where-Object CanDeactivate
 
 # List BOTH eligible and active in one call
 Get-OPIMDirectoryRole -All
@@ -354,7 +358,7 @@ Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -IncludeARM
 # List eligible roles (current user, all scopes)
 Get-OPIMAzureRole
 
-# List your active role activations (a permanent assignment is not listed)
+# List every active Azure role: activations and permanent assignments, direct, through a group or inherited
 Get-OPIMAzureRole -Activated
 
 # List BOTH eligible and active in one call
@@ -404,7 +408,7 @@ Connect-OPIM
 # List eligible group memberships/ownerships
 Get-OPIMEntraIDGroup
 
-# List your active group activations (a permanent assignment is not listed)
+# List every active group assignment: activations and permanent memberships and ownerships
 Get-OPIMEntraIDGroup -Activated
 
 # List BOTH eligible and active in one call
@@ -521,8 +525,9 @@ Each stored item is matched against every active role or group. An item that mat
 one -- the same directory role active at two scopes, say -- is refused with `AmbiguousName`, which
 lists the active posts it matches, and none of them is deactivated; the next item still runs.
 Deactivate the one you mean with `Disable-OPIMDirectoryRole`, `Disable-OPIMEntraIDGroup` or
-`Disable-OPIMAzureRole` and its tab-completed form, as listed. Only activations count as active:
-a permanent assignment is never deactivated.
+`Disable-OPIMAzureRole` and its tab-completed form, as listed. Only activations are matched and
+deactivated: a permanent assignment, listed by `-Activated` as the portal lists it, is never
+deactivated, and an activation of a role you also hold permanently is one match, not two.
 
 The default activation duration is 1 hour. Override persistently:
 
@@ -740,8 +745,9 @@ Get-OPIMDirectoryRole |
     Where-Object { $_.roleDefinition.displayName -in 'Compliance Administrator','User Administrator' } |
     Install-OPIMConfiguration -TenantAlias contoso -TenantId '<guid>'
 
-# Store currently active groups as defaults (pipe from -Activated)
-Get-OPIMEntraIDGroup -Activated |
+# Store currently activated groups as defaults (pipe from -Activated; CanDeactivate leaves out the
+# permanent assignments, which pim has nothing to activate for)
+Get-OPIMEntraIDGroup -Activated | Where-Object CanDeactivate |
     Install-OPIMConfiguration -TenantAlias contoso -TenantId '<guid>'
 
 # Store eligible PIM group memberships only (not ownerships)
@@ -755,8 +761,9 @@ Get-OPIMAzureRole |
 
 # Store your currently active Azure roles as the eligibilities they were activated from, each
 # with its own scope (a role activated at a narrower scope than its eligibility is refused, or
-# stored as an entry that activates nothing)
-Get-OPIMAzureRole -Activated |
+# stored as an entry that activates nothing; a permanent assignment names no eligibility and is
+# refused, so leave it out with CanDeactivate)
+Get-OPIMAzureRole -Activated | Where-Object CanDeactivate |
     Install-OPIMConfiguration -TenantAlias fabrikam -TenantId '<guid>'
 
 # Update directory roles and groups incrementally using Set-OPIMConfiguration
@@ -829,7 +836,7 @@ are under [Short Aliases](#short-aliases).
 
 ### Directory roles (4)
 
-- `Get-OPIMDirectoryRole` -- lists your eligible directory roles; `-Activated` lists your activations (a permanent assignment is not listed) and `-All` both; a role's display name as the first argument retrieves that role.
+- `Get-OPIMDirectoryRole` -- lists your eligible directory roles; `-Activated` lists every active assignment, activations and permanent ones, as the portal does, and `-All` both; a role's display name as the first argument retrieves that role.
 - `Enable-OPIMDirectoryRole` -- activates an eligible directory role named by its display name (or the tab-completed form), for 1 hour unless `-Hours` or `-Until` says otherwise; `-Scope` picks one when the name matches the role at more than one scope.
 - `Disable-OPIMDirectoryRole` -- deactivates an active directory role named by its display name (or the tab-completed form); `-Scope` picks one when the name matches at more than one scope.
 - `Wait-OPIMDirectoryRole` -- waits for each directory role activation request to finish provisioning, up to `-TimeoutSeconds` (default 300; the old `-Timeout` still works).
@@ -1021,15 +1028,23 @@ All `Get-OPIM*` cmdlets support three modes. `-All` and `-Activated` are mutuall
 | Command | Returns |
 |---|---|
 | `Get-OPIMDirectoryRole` | Eligible (inactive) roles only |
-| `Get-OPIMDirectoryRole -Activated` | Your activations: the currently active, time-bound role assignments. Permanent assignments are not listed |
-| `Get-OPIMDirectoryRole -All` | Both eligible **and** active (activations only) for the current user |
+| `Get-OPIMDirectoryRole -Activated` | Every active role assignment, as the portal's Active assignments tab: activations and permanent assignments, direct or through a group |
+| `Get-OPIMDirectoryRole -All` | Both eligible **and** active for the current user |
 
 The same applies to `Get-OPIMEntraIDGroup` and `Get-OPIMAzureRole`.
 
 > **Note:** `-All` returns both schedule types **for the current user**. It does not list other
 > users' roles. Both result types are returned with their correct TypeNames so Format views apply.
-> A permanent assignment is no activation and cannot be deactivated by you, so it is listed in
-> neither `-Activated` nor the active rows of `-All`.
+> Every active row carries `State` (`Activated` or `Assigned`), `Membership` (`Direct`, `Group` or,
+> for Azure, `Inherited`) and `CanDeactivate`. Only an activation can be deactivated by you: the
+> `Disable-` cmdlets and `unpim` leave a permanent assignment as it is, with a warning. A role that a
+> role-assignable group gives you while its membership is active is listed as a permanent assignment
+> held through that group.
+>
+> The default tables show the portal's columns -- Role, Scope (Resource and Resource type for Azure,
+> Group and Role for groups), Membership, Condition (Azure), State and End time (`Permanent` for a
+> post without an end) -- and no principal; `Format-List *` shows every property. The portal's Group
+> type column is not shown: the module's fixed Microsoft Graph permissions cannot read it.
 >
 > A directory role at an administrative unit that cannot be read is still listed, with the unit's id in
 > place of its name, and a warning reports the error.
@@ -1106,10 +1121,11 @@ This module distinguishes:
 
 - **Eligible** — a role assignment you can activate but haven't yet
 - **Activated** — an eligible role you have explicitly turned on for a time window
-- **Active (persistent)** — a role that is always on (outside scope of this module)
+- **Assigned (permanent)** — a role that is always on, directly or through a group: listed, never
+  activated or deactivated by this module
 
-Use `-Activated` on the `Get-OPIM*` cmdlets to see your activations: the currently active,
-time-bound assignments. An always-on assignment is not listed.
+Use `-Activated` on the `Get-OPIM*` cmdlets to see both, as the portal's Active assignments tab
+does; `State` and `CanDeactivate` tell an activation from a permanent assignment.
 
 ---
 

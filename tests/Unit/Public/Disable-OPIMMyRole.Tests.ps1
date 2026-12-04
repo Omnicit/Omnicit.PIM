@@ -44,6 +44,7 @@ Describe 'Disable-OPIMMyRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Connect-OPIM {}
             $FakeActiveDirectoryRole = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'active-dir-001'
                 roleDefinitionId         = 'role-def-001'
                 directoryScopeId         = '/'
@@ -55,6 +56,7 @@ Describe 'Disable-OPIMMyRole' {
             $FakeActiveDirectoryRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
 
             $FakeActiveGroup = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id        = 'active-grp-001'
                 groupId   = 'group-id-001'
                 accessId  = 'member'
@@ -63,6 +65,7 @@ Describe 'Disable-OPIMMyRole' {
             $FakeActiveGroup.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.GroupAssignmentScheduleInstance')
 
             $FakeActiveAzureRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                       = 'az-active-001'
                 ScopeId                    = '/subscriptions/sub-001'
                 ScopeDisplayName           = 'MySubscription'
@@ -185,11 +188,11 @@ Describe 'Disable-OPIMMyRole' {
         # even in the tenant an earlier sign-in pinned -- and Azure is not signed in to. The mock
         # raises the error Connect-OPIM would carry out of Initialize-OPIMAuth; its id is set per It.
         BeforeAll {
-            $FakeActiveDirectoryRole = [PSCustomObject]@{ id = 'active-gf-001'; roleDefinitionId = 'role-def-001'; directoryScopeId = '/' }
+            $FakeActiveDirectoryRole = [PSCustomObject]@{ assignmentType = 'Activated'; id = 'active-gf-001'; roleDefinitionId = 'role-def-001'; directoryScopeId = '/' }
             $FakeActiveDirectoryRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
-            $FakeActiveGroup = [PSCustomObject]@{ id = 'active-grp-gf-001'; groupId = 'group-id-001'; accessId = 'member' }
+            $FakeActiveGroup = [PSCustomObject]@{ assignmentType = 'activated'; id = 'active-grp-gf-001'; groupId = 'group-id-001'; accessId = 'member' }
             $FakeActiveGroup.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.GroupAssignmentScheduleInstance')
-            $FakeActiveAzureRole = [PSCustomObject]@{ Name = 'az-active-gf-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
+            $FakeActiveAzureRole = [PSCustomObject]@{ AssignmentType = 'Activated'; Name = 'az-active-gf-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
             $FakeActiveAzureRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
             Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { return @($FakeActiveDirectoryRole) }
             Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup { return @($FakeActiveGroup) }
@@ -255,11 +258,11 @@ Describe 'Disable-OPIMMyRole' {
     Context 'When only the Azure sign-in fails' {
         # A failed Azure sign-in skips the Azure pillar only; Graph is signed in.
         BeforeAll {
-            $FakeActiveDirectoryRole = [PSCustomObject]@{ id = 'active-af-001'; roleDefinitionId = 'role-def-001'; directoryScopeId = '/' }
+            $FakeActiveDirectoryRole = [PSCustomObject]@{ assignmentType = 'Activated'; id = 'active-af-001'; roleDefinitionId = 'role-def-001'; directoryScopeId = '/' }
             $FakeActiveDirectoryRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
-            $FakeActiveGroup = [PSCustomObject]@{ id = 'active-grp-af-001'; groupId = 'group-id-001'; accessId = 'member' }
+            $FakeActiveGroup = [PSCustomObject]@{ assignmentType = 'activated'; id = 'active-grp-af-001'; groupId = 'group-id-001'; accessId = 'member' }
             $FakeActiveGroup.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.GroupAssignmentScheduleInstance')
-            $FakeActiveAzureRole = [PSCustomObject]@{ Name = 'az-active-af-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
+            $FakeActiveAzureRole = [PSCustomObject]@{ AssignmentType = 'Activated'; Name = 'az-active-af-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
             $FakeActiveAzureRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
             Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { return @($FakeActiveDirectoryRole) }
             Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup { return @($FakeActiveGroup) }
@@ -327,10 +330,10 @@ Describe 'Disable-OPIMMyRole' {
                 default { @{ AllActivated = $true; Confirm = $false } }
             }
             # The active directory and group fakes carry the notes Graph returns for an instance, set
-            # as Graph sets them: memberType and endDateTime, and assignmentType too for a group.
+            # as Graph sets them: memberType, assignmentType and endDateTime.
             $FakeActiveDirectoryRole = [PSCustomObject]@{
                 id = 'active-lf-001'; roleDefinitionId = 'role-def-001'; directoryScopeId = '/'
-                memberType = 'Direct'; endDateTime = '2026-10-07T18:00:00Z'
+                memberType = 'Direct'; assignmentType = 'Activated'; endDateTime = '2026-10-07T18:00:00Z'
             }
             $FakeActiveDirectoryRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
             $FakeActiveGroup = [PSCustomObject]@{
@@ -338,7 +341,7 @@ Describe 'Disable-OPIMMyRole' {
                 memberType = 'Direct'; assignmentType = 'Activated'; endDateTime = '2026-10-07T18:00:00Z'
             }
             $FakeActiveGroup.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.GroupAssignmentScheduleInstance')
-            $FakeActiveAzureRole = [PSCustomObject]@{ Name = 'az-active-lf-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
+            $FakeActiveAzureRole = [PSCustomObject]@{ AssignmentType = 'Activated'; Name = 'az-active-lf-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
             $FakeActiveAzureRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
             $FakeEligibleAzureRole = [PSCustomObject]@{ Name = 'elig-az-lf-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
             $FakeEligibleAzureRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureEligibilitySchedule')
@@ -426,9 +429,9 @@ Describe 'Disable-OPIMMyRole' {
         # reads the test scope's preference (Stop under the build), never the caller's.
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Connect-OPIM {}
-            $RoleA = [PSCustomObject]@{ id = 'active-a'; roleDefinitionId = 'def-a'; directoryScopeId = '/'; roleDefinition = [PSCustomObject]@{ displayName = 'Role A' } }
-            $RoleB = [PSCustomObject]@{ id = 'active-b'; roleDefinitionId = 'def-b'; directoryScopeId = '/'; roleDefinition = [PSCustomObject]@{ displayName = 'Role B' } }
-            $RoleC = [PSCustomObject]@{ id = 'active-c'; roleDefinitionId = 'def-c'; directoryScopeId = '/'; roleDefinition = [PSCustomObject]@{ displayName = 'Role C' } }
+            $RoleA = [PSCustomObject]@{ assignmentType = 'Activated'; id = 'active-a'; roleDefinitionId = 'def-a'; directoryScopeId = '/'; roleDefinition = [PSCustomObject]@{ displayName = 'Role A' } }
+            $RoleB = [PSCustomObject]@{ assignmentType = 'Activated'; id = 'active-b'; roleDefinitionId = 'def-b'; directoryScopeId = '/'; roleDefinition = [PSCustomObject]@{ displayName = 'Role B' } }
+            $RoleC = [PSCustomObject]@{ assignmentType = 'Activated'; id = 'active-c'; roleDefinitionId = 'def-c'; directoryScopeId = '/'; roleDefinition = [PSCustomObject]@{ displayName = 'Role C' } }
             foreach ($R in $RoleA, $RoleB, $RoleC) { $R.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance') }
             Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { @($RoleA, $RoleB, $RoleC) } -ParameterFilter { $Activated }
             Mock -ModuleName Omnicit.PIM Disable-OPIMDirectoryRole {
@@ -574,11 +577,11 @@ Describe 'Disable-OPIMMyRole' {
                     }
                 }
             }
-            $FakeActiveDirectoryRole = [PSCustomObject]@{ id = 'active-rf-001'; roleDefinitionId = 'role-def-001'; directoryScopeId = '/'; roleDefinition = [PSCustomObject]@{ displayName = 'Role A' } }
+            $FakeActiveDirectoryRole = [PSCustomObject]@{ assignmentType = 'Activated'; id = 'active-rf-001'; roleDefinitionId = 'role-def-001'; directoryScopeId = '/'; roleDefinition = [PSCustomObject]@{ displayName = 'Role A' } }
             $FakeActiveDirectoryRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
-            $FakeActiveGroup = [PSCustomObject]@{ id = 'active-grp-rf-001'; groupId = 'group-id-001'; accessId = 'member'; group = [PSCustomObject]@{ displayName = 'Group A' } }
+            $FakeActiveGroup = [PSCustomObject]@{ assignmentType = 'activated'; id = 'active-grp-rf-001'; groupId = 'group-id-001'; accessId = 'member'; group = [PSCustomObject]@{ displayName = 'Group A' } }
             $FakeActiveGroup.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.GroupAssignmentScheduleInstance')
-            $FakeActiveAzureRole = [PSCustomObject]@{ Name = 'az-active-rf-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
+            $FakeActiveAzureRole = [PSCustomObject]@{ AssignmentType = 'Activated'; Name = 'az-active-rf-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
             $FakeActiveAzureRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
             $FakeEligibleAzureRole = [PSCustomObject]@{ Name = 'elig-az-rf-001'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-001' }
             $FakeEligibleAzureRole.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureEligibilitySchedule')
@@ -675,6 +678,7 @@ Describe 'Disable-OPIMMyRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Connect-OPIM {}
             $FakeActiveDirectoryRole = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'active-dr-002'
                 roleDefinitionId         = 'role-def-002'
                 directoryScopeId         = '/'
@@ -722,6 +726,7 @@ Describe 'Disable-OPIMMyRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Connect-OPIM {}
             $FakeActiveGroup = [PSCustomObject]@{
+                assignmentType = 'activated'
                 id       = 'active-grp-002'
                 groupId  = 'group-id-002'
                 accessId = 'owner'
@@ -743,6 +748,7 @@ Describe 'Disable-OPIMMyRole' {
         BeforeAll {
             Mock -ModuleName Omnicit.PIM Connect-OPIM {}
             $FakeActiveAzureRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'az-active-002'
                 ScopeId                   = '/subscriptions/sub-002'
                 ScopeDisplayName          = 'ProdSub'
@@ -816,6 +822,7 @@ Describe 'Disable-OPIMMyRole' {
             }
 
             $FakeActiveRole001 = [PSCustomObject]@{
+                assignmentType = 'Activated'
                 id                       = 'active-dir-fab-001'
                 roleDefinitionId         = 'role-def-001'
                 directoryScopeId         = '/'
@@ -872,6 +879,7 @@ Describe 'Disable-OPIMMyRole' {
 
             # Active instance -- returned by Get-OPIMAzureRole -Activated; correlated via RoleDefinitionId + ScopeId
             $FakeActiveAzureRole = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name                      = 'az-active-inst-003'
                 ScopeId                   = '/subscriptions/sub-003'
                 ScopeDisplayName          = 'ProdSub'
@@ -1026,14 +1034,17 @@ Describe 'Disable-OPIMMyRole' {
                 RoleDefinitionId = 'role-az-002'; RoleDefinitionDisplayName = 'Reader'
             }
             $AzureFirst = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-a1'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'ProdSub'
                 RoleDefinitionId = 'role-az-001'; RoleDefinitionDisplayName = 'Contributor'
             }
             $AzureSecond = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-a2'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'ProdSub'
                 RoleDefinitionId = 'role-az-001'; RoleDefinitionDisplayName = 'Contributor'
             }
             $AzureOther = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-c'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'ProdSub'
                 RoleDefinitionId = 'role-az-002'; RoleDefinitionDisplayName = 'Reader'
             }
@@ -1190,11 +1201,13 @@ Describe 'Disable-OPIMMyRole' {
             $EligibleReader.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureEligibilitySchedule')
             # Two overlapping activations of the Reader eligibility at its own scope.
             $ActiveReaderFirst = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-r1'; ScopeId = $RgScope; ScopeDisplayName = 'rg-one'
                 RoleDefinitionId = 'role-az-reader'; RoleDefinitionDisplayName = 'Reader'
                 LinkedRoleEligibilityScheduleId = 'elig-reader'
             }
             $ActiveReaderSecond = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-r2'; ScopeId = $RgScope; ScopeDisplayName = 'rg-one'
                 RoleDefinitionId = 'role-az-reader'; RoleDefinitionDisplayName = 'Reader'
                 LinkedRoleEligibilityScheduleId = 'elig-reader'
@@ -1399,6 +1412,7 @@ Describe 'Disable-OPIMMyRole' {
             }
             $EligibleAzure.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureEligibilitySchedule')
             $ActiveAzure = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-blank-001'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'ProdSub'
                 RoleDefinitionId = 'role-az-001'; RoleDefinitionDisplayName = 'Contributor'
                 LinkedRoleEligibilityScheduleId = '/subscriptions/sub-001/providers/Microsoft.Authorization/roleEligibilitySchedules/elig-az-001'
@@ -1412,6 +1426,7 @@ Describe 'Disable-OPIMMyRole' {
             }
             $EligibleNoName.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureEligibilitySchedule')
             $ActiveNoName = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-blank-009'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'ProdSub'
                 RoleDefinitionId = 'role-az-009'; RoleDefinitionDisplayName = 'Reader'
             }
@@ -1492,11 +1507,13 @@ Describe 'Disable-OPIMMyRole' {
             $EligibleSub.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureEligibilitySchedule')
             # The eligibility activated at its own scope, and again at one of its resource groups.
             $ActiveSub = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-101'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'ProdSub'
                 RoleDefinitionId = 'role-az-101'; RoleDefinitionDisplayName = 'Contributor'
                 LinkedRoleEligibilityScheduleId = 'elig-az-101'
             }
             $ActiveRg = [PSCustomObject]@{
+                AssignmentType = 'Activated'
                 Name = 'az-active-102'; ScopeId = '/subscriptions/sub-001/resourceGroups/rg-001'; ScopeDisplayName = 'rg-001'
                 RoleDefinitionId = 'role-az-101'; RoleDefinitionDisplayName = 'Contributor'
                 LinkedRoleEligibilityScheduleId = 'elig-az-101'
@@ -1797,6 +1814,44 @@ Describe 'Disable-OPIMMyRole' {
             $script:SeenPaths | Should -Contain $ExpectedPath
             $Errs[-1].FullyQualifiedErrorId | Should -BeLike 'TenantMapNotFound*'
             Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 0 -Scope It
+        }
+    }
+
+    Context 'When the active lists hold permanent assignments (portal parity)' {
+        # -Activated lists permanent assignments too, as the portal does. Disable-OPIMMyRole deactivates
+        # the activations only: a permanent row is never handed to a Disable- cmdlet, and a configured
+        # role that is both activated and held permanently is one match, not AmbiguousName.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Connect-OPIM {}
+            $DirActivation = [PSCustomObject]@{ id = 'act-301'; roleDefinitionId = 'role-def-301'; directoryScopeId = '/'; memberType = 'Direct'; assignmentType = 'Activated'; roleDefinition = [PSCustomObject]@{ displayName = 'Reports Reader' } }
+            $DirPermanent = [PSCustomObject]@{ id = 'perm-301'; roleDefinitionId = 'role-def-301'; directoryScopeId = '/'; memberType = 'Group'; assignmentType = 'Assigned'; roleDefinition = [PSCustomObject]@{ displayName = 'Reports Reader' } }
+            $DirActivation.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
+            $DirPermanent.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
+            $GroupPermanent = [PSCustomObject]@{ id = 'perm-grp-301'; groupId = 'group-301'; accessId = 'owner'; memberType = 'direct'; assignmentType = 'assigned'; group = [PSCustomObject]@{ displayName = 'Team' } }
+            $GroupPermanent.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.GroupAssignmentScheduleInstance')
+            $AzurePermanent = [PSCustomObject]@{ Name = 'perm-az-301'; ScopeId = '/subscriptions/sub-001'; RoleDefinitionId = 'role-az-301'; MemberType = 'Group'; AssignmentType = 'Assigned'; RoleDefinitionDisplayName = 'Monitoring Reader' }
+            $AzurePermanent.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
+            Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { @($DirActivation, $DirPermanent) } -ParameterFilter { $Activated }
+            Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup { @($GroupPermanent) } -ParameterFilter { $Activated }
+            Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole { @($AzurePermanent) } -ParameterFilter { $Activated }
+            Mock -ModuleName Omnicit.PIM Test-Path { return $true } -ParameterFilter { $Path -like '*.psd1' }
+            Mock -ModuleName Omnicit.PIM Import-PowerShellDataFile {
+                return @{ fabrikam = @{ TenantId = '00000000-0000-0000-0000-000000000002'; DirectoryRoles = @('role-def-301') } }
+            }
+        }
+
+        It 'hands no permanent assignment to a Disable- cmdlet with -AllActivated' {
+            Disable-OPIMMyRole -AllActivated -Confirm:$false -ErrorAction SilentlyContinue
+            Should -Invoke -ModuleName Omnicit.PIM Disable-OPIMDirectoryRole -Times 1 -Exactly -Scope It -ParameterFilter { $Role.id -eq 'act-301' }
+            Should -Invoke -ModuleName Omnicit.PIM Disable-OPIMDirectoryRole -Times 0 -Exactly -Scope It -ParameterFilter { $Role.id -eq 'perm-301' }
+            Should -Invoke -ModuleName Omnicit.PIM Disable-OPIMEntraIDGroup -Times 0 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Disable-OPIMAzureRole -Times 0 -Exactly -Scope It
+        }
+
+        It 'deactivates a configured role that is also held permanently, without AmbiguousName' {
+            Disable-OPIMMyRole -TenantAlias fabrikam -TenantMapPath 'TestDrive:\TenantMap.psd1' -Confirm:$false -ErrorVariable Errs -ErrorAction SilentlyContinue
+            @($Errs | Where-Object { $_.FullyQualifiedErrorId -like 'AmbiguousName*' }).Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Disable-OPIMDirectoryRole -Times 1 -Exactly -Scope It -ParameterFilter { $Role.id -eq 'act-301' }
         }
     }
 }

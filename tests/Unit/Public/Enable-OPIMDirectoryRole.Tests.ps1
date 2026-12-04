@@ -28,6 +28,7 @@ Describe 'Enable-OPIMDirectoryRole' {
             }
             if ($Active) {
                 $Post | Add-Member -NotePropertyName memberType -NotePropertyValue 'Direct'
+                $Post | Add-Member -NotePropertyName assignmentType -NotePropertyValue 'Activated'
                 $Post | Add-Member -NotePropertyName endDateTime -NotePropertyValue $null
                 $Post.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
             } else {
@@ -1335,6 +1336,22 @@ Describe 'Enable-OPIMDirectoryRole' {
             "$($Warns[0])" | Should -BeExactly $Message
             @($Result).Count | Should -Be 0
             @($Errs).Count | Should -Be 0
+        }
+
+        It 'sends the request when the role is held at that scope only permanently (portal parity)' {
+            # -Activated lists permanent assignments too; one of those is no activation that a new
+            # request could end, so it does not stop the request, as before.
+            $Permanent = New-DirectoryPost -Id 'perm-001' -DefinitionId 'role-def-001' -RoleName 'Usage Summary Reports Reader' -Active
+            $Permanent.assignmentType = 'Assigned'
+            $Permanent.memberType = 'Group'
+            $Active.List = @($Permanent)
+            $Result = Enable-OPIMDirectoryRole -RoleName 'Usage Summary Reports Reader' `
+                -WarningVariable Warns -WarningAction SilentlyContinue -ErrorAction SilentlyContinue
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMGraphRequest -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Method -eq 'POST' -and $Body.roleDefinitionId -eq 'role-def-001' -and $Body.directoryScopeId -eq '/'
+            }
+            @($Warns).Count | Should -Be 0
+            @($Result).Count | Should -Be 1
         }
 
         It 'sends the request when the role is active only at another scope' {

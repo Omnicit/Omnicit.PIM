@@ -14,7 +14,11 @@ function Enable-OPIMAzureRole {
     The request is reported by the status Azure gives it: a request that failed, was denied or was
     canceled is written as an ActivationRequestFailed error, and one that waits for approval or is
     still being provisioned is returned with a warning.
-    A role that is already active at that scope (listed by Get-OPIMAzureRole -Activated) is not
+    The request activates the role for you alone: it names your own account as the principal, also
+    for a role you are eligible for through a group (whose eligibility names the group), and it links
+    exactly the one eligibility.
+    A role that is already activated at that scope (an activation listed by Get-OPIMAzureRole
+    -Activated; a permanent assignment there does not count) is not
     requested again: a warning is written and nothing is sent for it, and when that list cannot be
     read, its error is written and nothing more is sent. The list is read once per command (apart from
     the re-read after a RoleAssignmentExists refusal, below), and a role named or piped twice is
@@ -25,7 +29,7 @@ function Enable-OPIMAzureRole {
     active list is read again: an active role gets the 'already active' warning, and otherwise a new
     request is sent every 10 seconds for up to a minute, after which RoleAssignmentExists is written
     with a message that says so. A role assigned to you permanently is refused the same way and is
-    never in the active list, so it ends in that message too, which names that case. No other refusal
+    never an activation in the active list, so it ends in that message too, which names that case. No other refusal
     starts that retry.
     .NOTES
     The default activation period is 1 hour. Override with -Hours. Make it persistent in your profile:
@@ -203,7 +207,10 @@ function Enable-OPIMAzureRole {
             if ($ActiveReadFailed) { continue }
             if ($null -eq $ActivePosts) {
                 try {
-                    $ActivePosts = @(Get-OPIMAzureRole -Activated -ErrorAction Stop)
+                    # Only an activation counts: -Activated lists permanent assignments too, and one of
+                    # those -- or the Assigned row ARM shows for minutes after a revocation -- is no
+                    # activation that a new request could end (Test-OPIMSelfDeactivatable).
+                    $ActivePosts = @(Get-OPIMAzureRole -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                 } catch {
                     Remove-OPIMErrorRecord -Record $PSItem
                     $PSCmdlet.WriteError($PSItem)
@@ -242,8 +249,19 @@ function Enable-OPIMAzureRole {
             if ($PSBoundParameters.ContainsKey('NotBefore')) {
                 $ScheduleInfo.startDateTime = $NotBefore.ToUniversalTime().ToString('o')
             }
+            # SECURITY 4: a self-activation is made for the signed-in user, never for the eligibility's
+            # principal. An eligibility held through a group names the group as its principal (measured
+            # live 2026-12-03), and ARM refuses a SelfActivate that names the group
+            # (InsufficientPermissions); with the user's object id it activates the role for the user
+            # alone. Initialize-OPIMAuth has checked that id against the ARM token's oid.
+            [string]$SelfId = if ($script:_OPIMAuthState) { [string]$script:_OPIMAuthState.ObjectId }
+            if ([string]::IsNullOrWhiteSpace($SelfId)) {
+                Write-CmdletError -Message ([System.Exception]::new("$Label`: the signed-in account's object id is not known, so no request was sent.")) `
+                    -Category InvalidOperation -TargetObject $null -Cmdlet $PSCmdlet
+                continue
+            }
             $RequestProperties = [ordered]@{
-                principalId                     = $Role.PrincipalId
+                principalId                     = $SelfId
                 roleDefinitionId                = $Role.RoleDefinitionId
                 requestType                     = 'SelfActivate'
                 linkedRoleEligibilityScheduleId = $Role.Name
@@ -298,6 +316,7 @@ function Enable-OPIMAzureRole {
                     # no request, and a list that cannot be read is no proof that nothing is active (OPIM-39).
                     try {
                         $StillActive = @(Get-OPIMAzureRole -Activated -ErrorAction Stop | Where-Object {
+                                (Test-OPIMSelfDeactivatable -InputObject $_) -and
                                 [string]::Equals($_.RoleDefinitionId, $Role.RoleDefinitionId, [System.StringComparison]::OrdinalIgnoreCase) -and
                                 [string]::Equals($_.ScopeId, $Role.ScopeId, [System.StringComparison]::OrdinalIgnoreCase)
                             })

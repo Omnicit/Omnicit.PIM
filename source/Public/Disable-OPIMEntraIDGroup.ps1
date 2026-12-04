@@ -100,7 +100,7 @@ function Disable-OPIMEntraIDGroup {
             }
         }
         if ($GroupName) {
-            $ResolveParams = @{ Pillar = 'Group'; Status = 'Active'; FilterParameter = 'AccessType'; ErrorAction = 'Stop' }
+            $ResolveParams = @{ Pillar = 'Group'; Status = 'Active'; Deactivatable = $true; FilterParameter = 'AccessType'; ErrorAction = 'Stop' }
             if ($PSBoundParameters.ContainsKey('AccessType')) { $ResolveParams.AccessType = $AccessType.ToLowerInvariant() }
             try {
                 $Group = Resolve-OPIMSchedule -Name $GroupName @ResolveParams
@@ -114,6 +114,14 @@ function Disable-OPIMEntraIDGroup {
         # Skip eligible-only schedules piped from Get-OPIMEntraIDGroup -All
         if ($Group.PSObject.TypeNames -contains 'Omnicit.PIM.GroupEligibilitySchedule') {
             Write-Verbose "Skipping eligible-only group assignment: $($Group.group.displayName) ($($Group.accessId))"
+            return
+        }
+        # SECURITY 4: only an activation is deactivated. A permanent membership or ownership -- listed
+        # by -Activated since the listings show what the portal shows -- is left as it is, named or
+        # piped (Test-OPIMSelfDeactivatable).
+        $Refusal = Get-OPIMDeactivationRefusal -InputObject $Group -Label (Get-OPIMScheduleName -Pillar Group -InputObject $Group).Label
+        if ($Refusal) {
+            $PSCmdlet.WriteWarning($Refusal)
             return
         }
 

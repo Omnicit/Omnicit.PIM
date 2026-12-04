@@ -46,6 +46,28 @@
           }
         </GetScriptBlock>
       </ScriptProperty>
+      <!--
+        Portal parity (the PIM portal's My roles columns): Membership, State and EndTime show memberType,
+        assignmentType and the end as the portal does: capitalised, and EndTime as a local time or
+        $null for a permanent post, which the views show as 'Permanent'. None shares its name with a
+        note any object carries, so each reads the note it presents.
+      -->
+      <ScriptProperty>
+        <Name>Membership</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.memberType
+          switch ($Value) { 'direct' { 'Direct' } 'group' { 'Group' } 'inherited' { 'Inherited' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>EndTime</Name>
+        <GetScriptBlock>
+          $Expiration = $this.scheduleInfo.expiration
+          if ($Expiration -and [string]$Expiration.type -ne 'noExpiration' -and $Expiration.endDateTime) {
+            try { ([datetime]$Expiration.endDateTime).ToLocalTime() } catch { $null }
+          }
+        </GetScriptBlock>
+      </ScriptProperty>
     </Members>
   </Type>
 
@@ -97,6 +119,33 @@
         <GetScriptBlock>
           $Raw = foreach ($Note in $this.PSObject.Properties.Match('endDateTime', [System.Management.Automation.PSMemberTypes]::NoteProperty)) { $Note.Value }
           if ($Raw) { $Raw } else { 'Never' }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <!--
+        Portal parity (the PIM portal's My roles columns): Membership, State and EndTime show memberType,
+        assignmentType and the end as the portal does: capitalised, and EndTime as a local time or
+        $null for a permanent post, which the views show as 'Permanent'. None shares its name with a
+        note any object carries, so each reads the note it presents.
+      -->
+      <ScriptProperty>
+        <Name>Membership</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.memberType
+          switch ($Value) { 'direct' { 'Direct' } 'group' { 'Group' } 'inherited' { 'Inherited' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>State</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.assignmentType
+          switch ($Value) { 'activated' { 'Activated' } 'assigned' { 'Assigned' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>EndTime</Name>
+        <GetScriptBlock>
+          $Raw = foreach ($Note in $this.PSObject.Properties.Match('endDateTime', [System.Management.Automation.PSMemberTypes]::NoteProperty)) { $Note.Value }
+          if ($Raw) { try { ([datetime]$Raw).ToLocalTime() } catch { $null } }
         </GetScriptBlock>
       </ScriptProperty>
     </Members>
@@ -191,6 +240,28 @@
           }
         </GetScriptBlock>
       </ScriptProperty>
+      <!--
+        Portal parity (the PIM portal's My roles columns): Membership, State and EndTime show memberType,
+        assignmentType and the end as the portal does: capitalised, and EndTime as a local time or
+        $null for a permanent post, which the views show as 'Permanent'. None shares its name with a
+        note any object carries, so each reads the note it presents.
+      -->
+      <ScriptProperty>
+        <Name>Membership</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.memberType
+          switch ($Value) { 'direct' { 'Direct' } 'group' { 'Group' } 'inherited' { 'Inherited' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>EndTime</Name>
+        <GetScriptBlock>
+          $Expiration = $this.scheduleInfo.expiration
+          if ($Expiration -and [string]$Expiration.type -ne 'noExpiration' -and $Expiration.endDateTime) {
+            try { ([datetime]$Expiration.endDateTime).ToLocalTime() } catch { $null }
+          }
+        </GetScriptBlock>
+      </ScriptProperty>
     </Members>
   </Type>
 
@@ -228,6 +299,33 @@
           if ($Raw) { $Raw } else { 'Never' }
         </GetScriptBlock>
       </ScriptProperty>
+      <!--
+        Portal parity (the PIM portal's My roles columns): Membership, State and EndTime show memberType,
+        assignmentType and the end as the portal does: capitalised, and EndTime as a local time or
+        $null for a permanent post, which the views show as 'Permanent'. None shares its name with a
+        note any object carries, so each reads the note it presents.
+      -->
+      <ScriptProperty>
+        <Name>Membership</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.memberType
+          switch ($Value) { 'direct' { 'Direct' } 'group' { 'Group' } 'inherited' { 'Inherited' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>State</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.assignmentType
+          switch ($Value) { 'activated' { 'Activated' } 'assigned' { 'Assigned' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>EndTime</Name>
+        <GetScriptBlock>
+          $Raw = foreach ($Note in $this.PSObject.Properties.Match('endDateTime', [System.Management.Automation.PSMemberTypes]::NoteProperty)) { $Note.Value }
+          if ($Raw) { try { ([datetime]$Raw).ToLocalTime() } catch { $null } }
+        </GetScriptBlock>
+      </ScriptProperty>
     </Members>
   </Type>
 
@@ -252,6 +350,95 @@
           } else {
             $exp.endDateTime
           }
+        </GetScriptBlock>
+      </ScriptProperty>
+    </Members>
+  </Type>
+
+  <!-- ===============================================================
+       Azure RBAC
+       =============================================================== -->
+
+  <Type>
+    <Name>Omnicit.PIM.AzureEligibilitySchedule</Name>
+    <Members>
+      <!--
+        Portal parity (the PIM portal's My roles columns): Membership, State and EndTime show memberType,
+        assignmentType and the end as the portal does: capitalised, and EndTime as a local time or
+        $null for a permanent post, which the views show as 'Permanent'. None shares its name with a
+        note any object carries, so each reads the note it presents.
+      -->
+      <ScriptProperty>
+        <Name>Membership</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.memberType
+          switch ($Value) { 'direct' { 'Direct' } 'group' { 'Group' } 'inherited' { 'Inherited' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>EndTime</Name>
+        <GetScriptBlock>
+          $Raw = foreach ($Note in $this.PSObject.Properties.Match('endDateTime', [System.Management.Automation.PSMemberTypes]::NoteProperty)) { $Note.Value }
+          if ($Raw) { try { ([datetime]$Raw).ToLocalTime() } catch { $null } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>ResourceType</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.ScopeType
+          switch ($Value) { 'subscription' { 'Subscription' } 'resourcegroup' { 'Resource group' } 'managementgroup' { 'Management group' } 'resource' { 'Resource' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>ViaGroup</Name>
+        <GetScriptBlock>
+          if ([string]$this.PrincipalType -eq 'Group') { $this.PrincipalDisplayName }
+        </GetScriptBlock>
+      </ScriptProperty>
+    </Members>
+  </Type>
+
+  <Type>
+    <Name>Omnicit.PIM.AzureAssignmentScheduleInstance</Name>
+    <Members>
+      <!--
+        Portal parity (the PIM portal's My roles columns): Membership, State and EndTime show memberType,
+        assignmentType and the end as the portal does: capitalised, and EndTime as a local time or
+        $null for a permanent post, which the views show as 'Permanent'. None shares its name with a
+        note any object carries, so each reads the note it presents.
+      -->
+      <ScriptProperty>
+        <Name>Membership</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.memberType
+          switch ($Value) { 'direct' { 'Direct' } 'group' { 'Group' } 'inherited' { 'Inherited' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>State</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.assignmentType
+          switch ($Value) { 'activated' { 'Activated' } 'assigned' { 'Assigned' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>EndTime</Name>
+        <GetScriptBlock>
+          $Raw = foreach ($Note in $this.PSObject.Properties.Match('endDateTime', [System.Management.Automation.PSMemberTypes]::NoteProperty)) { $Note.Value }
+          if ($Raw) { try { ([datetime]$Raw).ToLocalTime() } catch { $null } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>ResourceType</Name>
+        <GetScriptBlock>
+          $Value = [string]$this.ScopeType
+          switch ($Value) { 'subscription' { 'Subscription' } 'resourcegroup' { 'Resource group' } 'managementgroup' { 'Management group' } 'resource' { 'Resource' } default { if ($Value) { $Value } } }
+        </GetScriptBlock>
+      </ScriptProperty>
+      <ScriptProperty>
+        <Name>ViaGroup</Name>
+        <GetScriptBlock>
+          if ([string]$this.PrincipalType -eq 'Group') { $this.PrincipalDisplayName }
         </GetScriptBlock>
       </ScriptProperty>
     </Members>

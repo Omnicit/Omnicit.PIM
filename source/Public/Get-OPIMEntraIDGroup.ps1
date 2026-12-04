@@ -8,10 +8,12 @@ function Get-OPIMEntraIDGroup {
     to pre-authenticate or to specify a target tenant. Call Disconnect-OPIM to clear cached tokens.
 
     Without any switch: returns eligible (inactive) group assignments for the current user.
-    With -Activated: returns your currently active group activations (time-bound, assignment type
-    activated). A permanent assignment is no activation and is not listed.
+    With -Activated: returns every active group assignment, as the PIM portal's Active assignments
+    tab lists it: your activations (State Activated) and your permanent memberships and ownerships
+    (State Assigned). Only an activation can be deactivated: CanDeactivate is true for it and false
+    for a permanent assignment, which Disable-OPIMEntraIDGroup leaves as it is.
     With -All: returns BOTH eligible and active group assignments for the current user; the active
-    ones are the activations only.
+    ones are every active assignment, as with -Activated.
     With -GroupName (the first positional argument): returns one group named by its display name, or
     by the tab-completed form, as its eligible and its active post. A display name means the
     membership unless -AccessType owner is given.
@@ -58,9 +60,9 @@ function Get-OPIMEntraIDGroup {
     Objects are emitted with the Omnicit.PIM.GroupCombinedSchedule type for consistent table
     formatting with a Status column. Mutually exclusive with -Activated.
     .PARAMETER Activated
-    Only return currently activated group assignment schedule instances instead of eligible
-    (inactive) group eligibility schedules. Only activations are returned: a permanent assignment
-    (assignment type assigned) is no activation and is not listed.
+    Return the active group assignment schedule instances instead of the eligible (inactive) group
+    eligibility schedules: activations and permanent assignments (assignment type assigned). Each
+    carries CanDeactivate, true only for an activation.
     Mutually exclusive with -All.
     .PARAMETER GroupName
     The display name of the group, or the tab-completed form the argument completer offers. A display
@@ -152,14 +154,15 @@ function Get-OPIMEntraIDGroup {
                     $PSCmdlet.WriteError($PSItem)
                     continue
                 }
-                # OPIM-17: an active post is a time-bound activation; a permanent assignment
-                # (assignmentType assigned) is no activation and cannot be deactivated by the user.
-                if ($TypeConfig.Status -eq 'Active') {
-                    $Items = @($Items | Where-Object { $_.assignmentType -eq 'Activated' })
-                }
                 foreach ($Item in $Items) {
                     $Obj = [PSCustomObject]$Item
                     $Obj | Add-Member -NotePropertyName Status -NotePropertyValue $TypeConfig.Status -Force
+                    if ($TypeConfig.Status -eq 'Active') {
+                        # Every active row is listed, as the portal's Active assignments tab lists it:
+                        # activations and permanent assignments. Only an activation is the user's to
+                        # deactivate (Test-OPIMSelfDeactivatable).
+                        $Obj | Add-Member -NotePropertyName CanDeactivate -NotePropertyValue (Test-OPIMSelfDeactivatable -InputObject $Obj) -Force
+                    }
                     $Obj.PSObject.TypeNames.Insert(0, $TypeConfig.TypeName)
                     $Obj.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.GroupCombinedSchedule')
                     $Obj
@@ -185,12 +188,6 @@ function Get-OPIMEntraIDGroup {
             return
         }
 
-        # OPIM-17: an active post is a time-bound activation; a permanent assignment
-        # (assignmentType assigned) is no activation and cannot be deactivated by the user.
-        if ($Activated) {
-            $Items = @($Items | Where-Object { $_.assignmentType -eq 'Activated' })
-        }
-
         $TypeName = if ($Activated) {
             'Omnicit.PIM.GroupAssignmentScheduleInstance'
         } else {
@@ -201,6 +198,11 @@ function Get-OPIMEntraIDGroup {
             # Cast to PSCustomObject so custom Format views are used instead of the
             # built-in hashtable Key/Value formatter.
             $Obj = [PSCustomObject]$Item
+            if ($Activated) {
+                # Every active row is listed, as the portal lists it; only an activation is the user's
+                # to deactivate (Test-OPIMSelfDeactivatable).
+                $Obj | Add-Member -NotePropertyName CanDeactivate -NotePropertyValue (Test-OPIMSelfDeactivatable -InputObject $Obj) -Force
+            }
             $Obj.PSObject.TypeNames.Insert(0, $TypeName)
             $Obj
         }

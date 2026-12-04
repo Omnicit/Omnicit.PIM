@@ -228,8 +228,18 @@ LONG DESCRIPTION
     CannotDeleteLastAdminAssignment) and the ownership does not end at its end time. Adding a
     service principal as a direct owner of the group did not change this in testing.
 
-    -Activated lists your activations only: the active, time-bound assignments. A permanent
-    assignment is no activation and cannot be deactivated by you, so it is not listed.
+    -Activated lists every active assignment, as the PIM portal's Active assignments tab does:
+    your activations (State Activated) and your permanent assignments (State Assigned), held
+    directly or through a group (Membership Direct, Group or, for Azure, Inherited). A role that
+    a role-assignable group gives you while its membership is active is a permanent assignment
+    held through that group. Only an activation can be deactivated by you: every active row
+    carries CanDeactivate, and the Disable- cmdlets and Disable-OPIMMyRole leave a permanent
+    assignment as it is, with a warning, and send nothing for it.
+
+    The default tables show the portal's columns -- Role, Scope (Resource and Resource type for
+    Azure, Group and Role for groups), Membership, Condition (Azure), State and End time, which
+    reads Permanent for a post without an end -- and no principal. Format-List * shows every
+    property.
 
     A name that matches nothing is written as EligibleRoleNotFound (ActiveRoleNotFound when
     deactivating). Deactivating a role that is eligible but not active says so (it is already
@@ -303,7 +313,8 @@ EXAMPLES
     Activates the ownership of the group. Without -AccessType a group name means the membership.
 
     PS C:\> Get-OPIMAzureRole -Activated | Disable-OPIMAzureRole
-    Deactivates all active Azure RBAC roles.
+    Deactivates all your Azure RBAC role activations. A permanent assignment in the list is left
+    as it is, with a warning.
 
     PS C:\> pim -TenantAlias contoso -Hours 8 -Justification 'Daily operations'
     Activates all stored roles for the 'contoso' tenant alias.

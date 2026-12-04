@@ -13,7 +13,8 @@ function Enable-OPIMDirectoryRole {
     The request is reported by the status Graph gives it: a request that failed, was denied or was
     canceled is written as an ActivationRequestFailed error, and one that waits for approval or is
     still being provisioned is returned with a warning.
-    A role that is already active at that scope (listed by Get-OPIMDirectoryRole -Activated) is not
+    A role that is already activated at that scope (an activation listed by Get-OPIMDirectoryRole
+    -Activated; a permanent assignment there does not count) is not
     requested again: a warning is written and nothing is sent for it, and when that list cannot be
     read, its error is written and nothing more is sent. The list is read once per command, and a
     role named or piped twice is requested once, with a warning for the second.
@@ -191,7 +192,9 @@ function Enable-OPIMDirectoryRole {
             if ($ActiveReadFailed) { continue }
             if ($null -eq $ActivePosts) {
                 try {
-                    $ActivePosts = @(Get-OPIMDirectoryRole -Activated -ErrorAction Stop)
+                    # Only an activation counts: -Activated lists permanent assignments too, which no new
+                    # request could end (Test-OPIMSelfDeactivatable).
+                    $ActivePosts = @(Get-OPIMDirectoryRole -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                 } catch {
                     Remove-OPIMErrorRecord -Record $PSItem
                     $PSCmdlet.WriteError($PSItem)

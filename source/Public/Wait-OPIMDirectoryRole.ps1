@@ -185,6 +185,8 @@ function Wait-OPIMDirectoryRole {
         if ($PassThru) {
             # The instances of the provisioned requests, then the requests that ended without one.
             if ($Activated.Count -gt 0) {
+                # Matched by schedule id: a permanent assignment of the same role, which -Activated lists
+                # too, has a schedule of its own and is never returned here.
                 $ScheduleIds = @($Activated | ForEach-Object { [string]$_.targetScheduleId })
                 Get-OPIMDirectoryRole -Activated |
                     Where-Object { $_.roleAssignmentScheduleId -in $ScheduleIds }

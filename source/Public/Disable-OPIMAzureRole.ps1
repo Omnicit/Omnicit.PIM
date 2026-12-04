@@ -89,7 +89,7 @@ function Disable-OPIMAzureRole {
             }
         }
         if ($RoleName) {
-            $ResolveParams = @{ Pillar = 'Azure'; Status = 'Active'; FilterParameter = 'Scope'; ErrorAction = 'Stop' }
+            $ResolveParams = @{ Pillar = 'Azure'; Status = 'Active'; Deactivatable = $true; FilterParameter = 'Scope'; ErrorAction = 'Stop' }
             if ($PSBoundParameters.ContainsKey('Scope')) { $ResolveParams.Scope = $Scope }
             try {
                 $Role = Resolve-OPIMSchedule -Name $RoleName @ResolveParams
@@ -106,6 +106,14 @@ function Disable-OPIMAzureRole {
             return
         }
         $Label = (Get-OPIMScheduleName -Pillar Azure -InputObject $Role).Label
+        # SECURITY 4: only an activation is deactivated. A permanent assignment -- listed by -Activated
+        # since the listings show what the portal shows, held directly, through a group or inherited --
+        # is left as it is, named or piped (Test-OPIMSelfDeactivatable).
+        $Refusal = Get-OPIMDeactivationRefusal -InputObject $Role -Label $Label
+        if ($Refusal) {
+            $PSCmdlet.WriteWarning($Refusal)
+            return
+        }
         # SECURITY 4: the request is made at the active assignment's own ARM scope. A role whose ScopeId
         # is no ARM scope -- empty, or without its leading slash -- names none, and its path would land
         # at the root scope or off the ARM host, so nothing is sent for it. No error id, as the

@@ -260,6 +260,23 @@ Describe 'Install-OPIMConfiguration' {
             $script:writtenContent | Should -Match ("AzureRoles\s+=\s+@\(" + [regex]::Escape("'$Expected'") + "\)")
         }
 
+        It 'skips a permanent assignment from -Activated with a warning, and stores the other piped objects (portal parity)' {
+            $Permanent = [PSCustomObject]@{
+                Name = 'az-perm-007'; AssignmentType = 'Assigned'; LinkedRoleEligibilityScheduleId = $null
+                RoleDefinitionId = '/providers/Microsoft.Authorization/roleDefinitions/role-def-az-007'
+                RoleDefinitionDisplayName = 'Monitoring Reader'; ScopeId = '/subscriptions/sub-001'; ScopeDisplayName = 'ProdSub'
+            }
+            $Permanent.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.AzureAssignmentScheduleInstance')
+            $DirPermanent = [PSCustomObject]@{ id = 'perm-dir-007'; roleDefinitionId = 'role-def-007'; directoryScopeId = '/'; assignmentType = 'Assigned'; roleDefinition = [PSCustomObject]@{ displayName = 'Directory Readers' } }
+            $DirPermanent.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryAssignmentScheduleInstance')
+            $Permanent, $DirPermanent, $script:azOther | Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue -WarningVariable Warns -WarningAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            @($Warns).Count | Should -Be 2
+            "$($Warns[0])" | Should -BeLike 'Monitoring Reader*is a permanent assignment, not an activation, so it is not stored: pim has nothing to activate for it.'
+            $script:writtenContent | Should -Match "AzureRoles\s+=\s+@\('elig-az-003'\)"
+            $script:writtenContent | Should -Not -Match 'role-def-007'
+        }
+
         It 'stores the key once when the eligible role and its active instance are piped' {
             $script:azEligible, $script:azActive | Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
             $Errs.Count | Should -Be 0

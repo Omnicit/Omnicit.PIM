@@ -240,7 +240,7 @@ function Disable-OPIMMyRole {
                 Write-Progress -Id 51808 -Activity 'Deactivating PIM roles' -Status "Directory roles ($($ProgressPillarIndex + 1) of $ProgressPillarCount) -- fetching active roles..." -PercentComplete (10 + $ProgressPillarIndex * $ProgressShare)
                 [bool]$ListRead = $false
                 try {
-                    $ActiveDirectoryRoles = Get-OPIMDirectoryRole -Activated -ErrorAction Stop
+                    $ActiveDirectoryRoles = @(Get-OPIMDirectoryRole -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                     $ListRead = $true
                 } catch {
                     Remove-OPIMErrorRecord -Record $PSItem
@@ -288,7 +288,7 @@ function Disable-OPIMMyRole {
             Write-Progress -Id 51808 -Activity 'Deactivating PIM roles' -Status "Directory roles ($($ProgressPillarIndex + 1) of $ProgressPillarCount) -- fetching active roles..." -PercentComplete (10 + $ProgressPillarIndex * $ProgressShare)
             [bool]$ListRead = $false
             try {
-                $ActiveDirectoryRoles = Get-OPIMDirectoryRole -Activated -ErrorAction Stop
+                $ActiveDirectoryRoles = @(Get-OPIMDirectoryRole -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                 $ListRead = $true
             } catch {
                 Remove-OPIMErrorRecord -Record $PSItem
@@ -315,7 +315,7 @@ function Disable-OPIMMyRole {
                 Write-Progress -Id 51808 -Activity 'Deactivating PIM roles' -Status "Entra ID groups ($($ProgressPillarIndex + 1) of $ProgressPillarCount) -- fetching active groups..." -PercentComplete (10 + $ProgressPillarIndex * $ProgressShare)
                 [bool]$ListRead = $false
                 try {
-                    $ActiveGroups = Get-OPIMEntraIDGroup -Activated -ErrorAction Stop
+                    $ActiveGroups = @(Get-OPIMEntraIDGroup -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                     $ListRead = $true
                 } catch {
                     Remove-OPIMErrorRecord -Record $PSItem
@@ -357,7 +357,7 @@ function Disable-OPIMMyRole {
             Write-Progress -Id 51808 -Activity 'Deactivating PIM roles' -Status "Entra ID groups ($($ProgressPillarIndex + 1) of $ProgressPillarCount) -- fetching active groups..." -PercentComplete (10 + $ProgressPillarIndex * $ProgressShare)
             [bool]$ListRead = $false
             try {
-                $ActiveGroups = Get-OPIMEntraIDGroup -Activated -ErrorAction Stop
+                $ActiveGroups = @(Get-OPIMEntraIDGroup -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                 $ListRead = $true
             } catch {
                 Remove-OPIMErrorRecord -Record $PSItem
@@ -386,7 +386,7 @@ function Disable-OPIMMyRole {
                 Write-Progress -Id 51808 -Activity 'Deactivating PIM roles' -Status "Azure RBAC roles ($($ProgressPillarIndex + 1) of $ProgressPillarCount) -- fetching active roles..." -PercentComplete (10 + $ProgressPillarIndex * $ProgressShare)
                 [bool]$ListRead = $false
                 try {
-                    $ActiveAzureRoles = Get-OPIMAzureRole -Activated -ErrorAction Stop
+                    $ActiveAzureRoles = @(Get-OPIMAzureRole -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                     if ($Config -is [hashtable] -and $Config.AzureRoles) {
                         # The config stores eligible schedule .Name values (same as Enable-OPIMMyRole), read
                         # through the tenant map's key helper; a blank entry yields no key and is skipped, so it
@@ -453,7 +453,7 @@ function Disable-OPIMMyRole {
             Write-Progress -Id 51808 -Activity 'Deactivating PIM roles' -Status "Azure RBAC roles ($($ProgressPillarIndex + 1) of $ProgressPillarCount) -- fetching active roles..." -PercentComplete (10 + $ProgressPillarIndex * $ProgressShare)
             [bool]$ListRead = $false
             try {
-                $ActiveAzureRoles = Get-OPIMAzureRole -Activated -ErrorAction Stop
+                $ActiveAzureRoles = @(Get-OPIMAzureRole -Activated -ErrorAction Stop | Where-Object { Test-OPIMSelfDeactivatable -InputObject $PSItem })
                 $ListRead = $true
             } catch {
                 Remove-OPIMErrorRecord -Record $PSItem
