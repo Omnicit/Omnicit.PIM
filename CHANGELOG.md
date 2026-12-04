@@ -5,6 +5,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+No changes to the module since 0.7.3. A preview published from this point differs from 0.7.3 only in documentation, tests or the build.
+
+## [0.7.3] - 2026-12-04
+
 The listings now show what the PIM portal's My roles shows, and a deactivation never touches a
 permanent assignment.
 
