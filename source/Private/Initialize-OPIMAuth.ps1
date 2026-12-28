@@ -439,15 +439,8 @@ function Initialize-OPIMAuth {
     # Microsoft Graph Command Line Tools: the first-party public client the module has always signed in
     # to Microsoft Graph as (A16, the template's default client). No app registration.
     [string]$GraphClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
-    # All PIM surfaces in one prompt.
-    [string[]]$GraphScopes = @(
-        'RoleEligibilitySchedule.ReadWrite.Directory'
-        'RoleAssignmentSchedule.ReadWrite.Directory'
-        'PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup'
-        'PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup'
-        'AdministrativeUnit.Read.All'
-        'User.Read'
-    )
+    # All PIM surfaces in one prompt, read from the single owner of the scope lists.
+    [string[]]$GraphScopes = Get-OPIMGraphScopeSet -Access 'ReadWrite'
     # The Graph token audience of the session's cloud, with its trailing slash, as the table keeps it.
     [string]$GraphResource = $Endpoint.GraphResource
     [string]$EffectiveAuthorityHost = $Endpoint.AuthorityHost
