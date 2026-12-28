@@ -1782,6 +1782,108 @@ Describe 'Disable-OPIMMyRole' {
         }
     }
 
+    Context 'When a tenant alias stores a client id' {
+        # A real tenant map in TestDrive:. The client id is a property of the alias: unpim signs in with
+        # it, for both Connect-OPIM calls, and never asks for a read-only session.
+        BeforeAll {
+            $script:ClientMapPath = Join-Path $TestDrive 'TenantMap-client.psd1'
+            $MapLines = @(
+                '@{'
+                "    own = @{ TenantId = '00000000-0000-0000-0000-000000000001'; ClientId = '11111111-2222-3333-4444-555555555555'; DirectoryRoles = @('role-def-001|/'); AzureRoles = @('elig-az-001') }"
+                "    owngov = @{ TenantId = '00000000-0000-0000-0000-000000000002'; Environment = 'USGov'; ClientId = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE'; DirectoryRoles = @('role-def-001|/') }"
+                "    plain = @{ TenantId = '00000000-0000-0000-0000-000000000003'; DirectoryRoles = @('role-def-001|/') }"
+                "    bad = @{ TenantId = '00000000-0000-0000-0000-000000000004'; ClientId = 'abc'; DirectoryRoles = @('role-def-001|/'); AzureRoles = @('elig-az-001') }"
+                '}'
+            )
+            [System.IO.File]::WriteAllText($script:ClientMapPath, ($MapLines -join "`n"))
+            Mock -ModuleName Omnicit.PIM Connect-OPIM {}
+            Mock -ModuleName Omnicit.PIM Write-Progress {}
+        }
+
+        It '-TenantAlias with a stored ClientId passes it to Connect-OPIM' {
+            Disable-OPIMMyRole -TenantAlias own -TenantMapPath $script:ClientMapPath -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 2 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq '11111111-2222-3333-4444-555555555555' -and $TenantId -eq '00000000-0000-0000-0000-000000000001'
+            }
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq '11111111-2222-3333-4444-555555555555' -and $IncludeARM
+            }
+        }
+
+        It 'passes the stored ClientId in its canonical form with the alias''s cloud' {
+            Disable-OPIMMyRole -TenantAlias owngov -TenantMapPath $script:ClientMapPath -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' -and $Environment -ceq 'USGov'
+            }
+        }
+
+        It 'passes the stored ClientId also when -Environment names the cloud' {
+            Disable-OPIMMyRole -TenantAlias owngov -TenantMapPath $script:ClientMapPath -Environment Global -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' -and $Environment -ceq 'Global'
+            }
+        }
+
+        It 'passes no ClientId for an alias that stores none' {
+            Disable-OPIMMyRole -TenantAlias plain -TenantMapPath $script:ClientMapPath -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 1 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 0 -Scope It -ParameterFilter {
+                $PesterBoundParameters.ContainsKey('ClientId')
+            }
+        }
+
+        It 'passes no ClientId for the -AllActivated form, so the session''s client is kept' {
+            Disable-OPIMMyRole -AllActivated -TenantMapPath $script:ClientMapPath -Confirm:$false
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 2 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 0 -Scope It -ParameterFilter {
+                $PesterBoundParameters.ContainsKey('ClientId')
+            }
+        }
+
+        It 'never passes -ReadOnly to Connect-OPIM' {
+            Disable-OPIMMyRole -TenantAlias own -TenantMapPath $script:ClientMapPath -ErrorAction SilentlyContinue
+            Disable-OPIMMyRole -AllActivated -Confirm:$false
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 4 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 0 -Scope It -ParameterFilter {
+                $PesterBoundParameters.ContainsKey('ReadOnly')
+            }
+        }
+
+        It 'a stored non-GUID ClientId signs nothing in and writes one error' {
+            $Out = Disable-OPIMMyRole -TenantAlias bad -TenantMapPath $script:ClientMapPath -ErrorAction Continue 2>&1
+            $Errs = @($Out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+            $Errs.Count | Should -Be 1
+            $Errs[0].FullyQualifiedErrorId | Should -BeExactly 'Disable-OPIMMyRole'
+            $Errs[0].CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::InvalidArgument)
+            $Errs[0].TargetObject | Should -BeExactly 'bad'
+            $Errs[0].Exception.Message | Should -Match "Tenant alias 'bad'.*the client id 'abc'.*nothing was signed in"
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 0 -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Get-OPIMDirectoryRole -Times 0 -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Get-OPIMAzureRole -Times 0 -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Disable-OPIMDirectoryRole -Times 0 -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Write-Progress -Times 0 -Scope It
+        }
+
+        It 'refuses a stored non-GUID ClientId also when -Environment names the cloud' {
+            $Out = Disable-OPIMMyRole -TenantAlias bad -TenantMapPath $script:ClientMapPath -Environment Global -ErrorAction Continue 2>&1
+            $Errs = @($Out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+            $Errs.Count | Should -Be 1
+            $Errs[0].TargetObject | Should -BeExactly 'bad'
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 0 -Scope It
+        }
+
+        It 'scrubs the record of a stored non-GUID ClientId first and ends with the Stop error preference too' {
+            Mock -ModuleName Omnicit.PIM Remove-OPIMErrorRecord { }
+            { Disable-OPIMMyRole -TenantAlias bad -TenantMapPath $script:ClientMapPath -ErrorAction Stop } | Should -Throw
+            Should -Invoke -ModuleName Omnicit.PIM Remove-OPIMErrorRecord -Times 1 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Connect-OPIM -Times 0 -Scope It
+        }
+    }
+
     Context 'The default -TenantMapPath (OPIM-21)' {
         BeforeAll {
             $Param = (Get-Command Disable-OPIMMyRole).ScriptBlock.Ast.Body.ParamBlock.Parameters |
@@ -1853,5 +1955,78 @@ Describe 'Disable-OPIMMyRole' {
             @($Errs | Where-Object { $_.FullyQualifiedErrorId -like 'AmbiguousName*' }).Count | Should -Be 0
             Should -Invoke -ModuleName Omnicit.PIM Disable-OPIMDirectoryRole -Times 1 -Exactly -Scope It -ParameterFilter { $Role.id -eq 'act-301' }
         }
+    }
+}
+
+Describe 'Disable-OPIMMyRole through the real Connect-OPIM (access mode and client id)' {
+    # Connect-OPIM is NOT mocked here, so the parameters Initialize-OPIMAuth receives are the ones
+    # Connect-OPIM builds from what unpim hands it. unpim never asks for a read-only session: on a
+    # read-only session it signs in again read-write (Philip's ruling B).
+    BeforeAll {
+        Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+        Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { return @() }
+        Mock -ModuleName Omnicit.PIM Disable-OPIMDirectoryRole { }
+        Mock -ModuleName Omnicit.PIM Get-OPIMEntraIDGroup { return @() }
+        Mock -ModuleName Omnicit.PIM Disable-OPIMEntraIDGroup { }
+        Mock -ModuleName Omnicit.PIM Get-OPIMAzureRole { return @() }
+        Mock -ModuleName Omnicit.PIM Disable-OPIMAzureRole { }
+        Mock -ModuleName Omnicit.PIM Write-Progress {}
+        $script:RealMapPath = Join-Path $TestDrive 'TenantMap-real.psd1'
+        $MapLines = @(
+            '@{'
+            "    own = @{ TenantId = '00000000-0000-0000-0000-000000000001'; ClientId = '11111111-2222-3333-4444-555555555555'; DirectoryRoles = @('role-def-001|/'); AzureRoles = @('elig-az-001') }"
+            "    plain = @{ TenantId = '00000000-0000-0000-0000-000000000002'; DirectoryRoles = @('role-def-001|/') }"
+            "    bad = @{ TenantId = '00000000-0000-0000-0000-000000000003'; ClientId = 'abc'; DirectoryRoles = @('role-def-001|/') }"
+            '}'
+        )
+        [System.IO.File]::WriteAllText($script:RealMapPath, ($MapLines -join "`n"))
+    }
+    BeforeEach {
+        # A read-only session: unpim must still ask for ReadWrite.
+        InModuleScope Omnicit.PIM {
+            $script:_OPIMAuthState = @{ TenantId = '00000000-0000-0000-0000-000000000001'; TokenTenantId = '00000000-0000-0000-0000-000000000001'; Environment = 'Global'; Access = 'Read' }
+        }
+    }
+    AfterEach {
+        InModuleScope Omnicit.PIM { $script:_OPIMAuthState = $null }
+    }
+
+    It 'Connect-OPIM is called without -ReadOnly, so Initialize-OPIMAuth receives Access ReadWrite' -ForEach @(
+        @{ Splat = @{ TenantAlias = 'own' }; Calls = 2 }
+        @{ Splat = @{ TenantAlias = 'plain' }; Calls = 1 }
+        @{ Splat = @{ AllActivated = $true; Confirm = $false }; Calls = 2 }
+        @{ Splat = @{ AllActivatedDirectoryRoles = $true; Confirm = $false }; Calls = 1 }
+    ) {
+        Disable-OPIMMyRole @Splat -TenantMapPath $script:RealMapPath -ErrorVariable Errs -ErrorAction SilentlyContinue
+        $Errs.Count | Should -Be 0
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times $Calls -Exactly -Scope It
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times $Calls -Exactly -Scope It -ParameterFilter {
+            $Access -ceq 'ReadWrite'
+        }
+    }
+
+    It 'hands the alias''s stored ClientId through Connect-OPIM to Initialize-OPIMAuth' {
+        Disable-OPIMMyRole -TenantAlias own -TenantMapPath $script:RealMapPath -ErrorVariable Errs -ErrorAction SilentlyContinue
+        $Errs.Count | Should -Be 0
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 2 -Exactly -Scope It -ParameterFilter {
+            $ClientId -ceq '11111111-2222-3333-4444-555555555555' -and $Access -ceq 'ReadWrite' -and $TenantId -eq '00000000-0000-0000-0000-000000000001'
+        }
+    }
+
+    It 'passes no ClientId to Initialize-OPIMAuth for the -AllActivated form' {
+        Disable-OPIMMyRole -AllActivated -Confirm:$false
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 2 -Exactly -Scope It
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It -ParameterFilter {
+            $PesterBoundParameters.ContainsKey('ClientId')
+        }
+    }
+
+    It 'a stored non-GUID ClientId signs nothing in and writes one error' {
+        $Out = Disable-OPIMMyRole -TenantAlias bad -TenantMapPath $script:RealMapPath -ErrorAction Continue 2>&1
+        $Errs = @($Out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+        $Errs.Count | Should -Be 1
+        $Errs[0].TargetObject | Should -BeExactly 'bad'
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It
+        Should -Invoke -ModuleName Omnicit.PIM Get-OPIMDirectoryRole -Times 0 -Scope It
     }
 }

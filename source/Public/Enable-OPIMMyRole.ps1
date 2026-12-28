@@ -41,6 +41,14 @@ function Enable-OPIMMyRole {
 
         $PSDefaultParameterValues['Enable-OPIM*:Hours'] = 4
 
+    pim always signs in read-write: on a session connected with Connect-OPIM -ReadOnly it signs in
+    again with the write permissions before it activates anything, while the per-role cmdlets such as
+    Enable-OPIMDirectoryRole keep the read-only mode and are refused with ReadOnlySession. With
+    -TenantAlias it signs in with the client id the alias stores (Install-OPIMConfiguration -ClientId
+    or Set-OPIMConfiguration -ClientId); an alias that stores none, and the -AllEligible* forms, keep
+    the client of a session in the same tenant, else use the built-in Microsoft Graph Command Line
+    Tools application. A stored client id that is not a GUID is refused before any sign-in.
+
     .EXAMPLE
     Enable-OPIMMyRole -TenantAlias contoso
     Activate all roles and groups configured for the 'contoso' alias in TenantMap.psd1.
@@ -148,6 +156,7 @@ function Enable-OPIMMyRole {
     # -- Resolve tenant config and connect -------------------------------------
     $Config = $null
     $AliasEnvironment = $null
+    $AliasClientId = $null
     [string]$ResolvedTenantId = $null
     if ($TenantAlias) {
         if (-not (Test-Path $TenantMapPath)) {
@@ -175,16 +184,18 @@ function Enable-OPIMMyRole {
         }
         $ResolvedTenantId = if ($Config -is [hashtable]) { $Config.TenantId } else { [string]$Config }
 
-        # A12: a tenant alias signs in to the cloud it stores, unless -Environment names one. An unknown
-        # stored cloud is refused here, before any sign-in and before anything is listed.
-        if (-not $Environment) {
-            try {
+        # A12: a tenant alias signs in to the cloud it stores, unless -Environment names one, and with
+        # the client id it stores. An unknown stored cloud and a stored client id that is not a GUID are
+        # refused here, before any sign-in and before anything is listed.
+        try {
+            if (-not $Environment) {
                 $AliasEnvironment = Get-OPIMTenantMapEnvironment -Entry $Config -TenantAlias $TenantAlias -TenantMapPath $TenantMapPath -ErrorAction Stop
-            } catch {
-                Remove-OPIMErrorRecord -Record $PSItem
-                $PSCmdlet.WriteError($PSItem)
-                return
             }
+            $AliasClientId = Get-OPIMTenantMapClientId -Entry $Config -TenantAlias $TenantAlias -TenantMapPath $TenantMapPath -ErrorAction Stop
+        } catch {
+            Remove-OPIMErrorRecord -Record $PSItem
+            $PSCmdlet.WriteError($PSItem)
+            return
         }
     }
 
@@ -211,6 +222,12 @@ function Enable-OPIMMyRole {
         $ConnectParams.Environment = $Environment
     } elseif ($AliasEnvironment) {
         $ConnectParams.Environment = $AliasEnvironment
+    }
+    # The client id an alias stores is passed on; the -All* form passes none, so the session's client
+    # is kept. -ReadOnly is never passed: Connect-OPIM then asks for ReadWrite, so pim on a read-only
+    # session signs in again read-write (Philip's ruling B).
+    if ($AliasClientId) {
+        $ConnectParams.ClientId = $AliasClientId
     }
     try {
         Connect-OPIM @ConnectParams

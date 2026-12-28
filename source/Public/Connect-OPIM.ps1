@@ -39,6 +39,11 @@ function Connect-OPIM {
     for Azure, in the PowerShell process until the module's next sign-in rebuilds it or the process
     ends.
 
+    Connect-OPIM always names the access mode: read-only with -ReadOnly, else read-write. A call in
+    another mode than the session's, or with another client id, is a new sign-in. A verbose line
+    names the mode and whether an own client id or the built-in Microsoft Graph Command Line Tools
+    application signs in; it never shows a token or the client id itself.
+
     .EXAMPLE
     Connect-OPIM -TenantId 'contoso.onmicrosoft.com'
     Sign in to Microsoft Graph for the Contoso tenant and cache the token (directory roles and
@@ -67,6 +72,18 @@ function Connect-OPIM {
     Sign in to the Contoso tenant in the US Government (GCC High) cloud, where the initial domain of
     a tenant ends in .onmicrosoft.us. Later commands for that tenant keep the cloud until
     Disconnect-OPIM, a call for another tenant, or a call that names another cloud.
+
+    .EXAMPLE
+    Connect-OPIM -TenantAlias corp -ReadOnly
+    Sign in read-only to the tenant of the 'corp' alias. Get-OPIMDirectoryRole and the other Get-
+    cmdlets list as usual, and an Enable- or Disable- cmdlet for one role or group is refused with
+    ReadOnlySession. pim and unpim sign in again read-write.
+
+    .EXAMPLE
+    Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId '00000000-0000-0000-0000-000000000000'
+    Sign in to Microsoft Graph with the app registration whose application (client) ID is given,
+    instead of the built-in Microsoft Graph Command Line Tools application. Add -ReadOnly to ask
+    that app for the read permissions only.
 
     .PARAMETER TenantAlias
     Short alias for the target tenant, resolved from the TenantMap.psd1 managed by
@@ -113,6 +130,31 @@ function Connect-OPIM {
     when it stores none, whatever cloud the session is in. -Environment overrides the cloud of the
     alias. A cloud stored in the file that Omnicit.PIM does not know is refused with an error
     before anything is signed in, unless -Environment names the cloud.
+
+    .PARAMETER ReadOnly
+    Sign in read-only: Microsoft Graph is asked for the read permissions of the eligibility and
+    assignment schedules instead of the write permissions, and the session refuses every request
+    that would change anything. The Get- cmdlets list as usual; an Enable- or Disable- cmdlet for one
+    directory role, group or Azure role is refused with the error ReadOnlySession and sends nothing.
+    -WhatIf still shows what would be done. The read set narrows what is asked for at the first
+    consent, not the token: Entra can return permissions that were consented earlier, so the
+    module's own refusal of writes is the guarantee, not the token.
+
+    Without -ReadOnly, Connect-OPIM signs in read-write, so it returns a read-only session to
+    read-write. The other cmdlets keep the session's mode, except pim (Enable-OPIMMyRole) and unpim
+    (Disable-OPIMMyRole), which sign in again read-write. With the built-in Microsoft Graph Command
+    Line Tools application, -ReadOnly may still need an administrator's consent to the read
+    permissions in a tenant where only the write permissions were consented; see the README.
+
+    .PARAMETER ClientId
+    The application (client) ID of your own app registration to sign in to Microsoft Graph with,
+    instead of the built-in Microsoft Graph Command Line Tools application. A GUID; any other value is
+    refused with an error, and nothing is signed in. It wins over a client id the tenant alias stores
+    (Install-OPIMConfiguration -ClientId, Set-OPIMConfiguration -ClientId). Without it, a tenant alias
+    signs in with the client id it stores, if any; otherwise a call for the session's tenant keeps the
+    session's client, and any other call uses the built-in application. Another client id than the
+    session's is a new sign-in. An own client id needs a tenant (-TenantId, -TenantAlias or a signed-in
+    session). Azure Resource Manager always signs in with AzAuth's own client.
     #>
     [Alias('Connect-PIM')]
     [CmdletBinding(DefaultParameterSetName = 'ByTenantId')]
@@ -131,11 +173,37 @@ function Connect-OPIM {
         [switch]$DeviceCode,
 
         [ValidateSet('Global', 'USGov', 'USGovDoD', 'China')]
-        [string]$Environment
+        [string]$Environment,
+
+        [switch]$ReadOnly,
+
+        [string]$ClientId
     )
+
+    # -- Validate -ClientId -------------------------------------------------------
+    # SEC: an own client id is never ignored or guessed at. A value that is not a GUID is refused
+    # before the tenant map is read or anything is signed in, as an InvalidArgument with no error id,
+    # like Initialize-OPIMAuth's own refusal -- but non-terminating, since a public function never
+    # throws. A GUID is passed on in its canonical form ('D', lower case). An empty value names none.
+    [string]$RequestedClientId = ''
+    if ($ClientId) {
+        $ParsedClientId = [guid]::Empty
+        if (-not [guid]::TryParse($ClientId, [ref]$ParsedClientId)) {
+            Write-CmdletError `
+                -Message ([System.ArgumentException]::new(
+                    "The client id '$ClientId' is not a GUID. -ClientId takes the application (client) ID of an app " +
+                    'registration, for example 00000000-0000-0000-0000-000000000000. Nothing was signed in.')) `
+                -Category InvalidArgument `
+                -TargetObject $ClientId `
+                -Cmdlet $PSCmdlet
+            return
+        }
+        $RequestedClientId = $ParsedClientId.ToString('D')
+    }
 
     # -- Resolve TenantAlias -> TenantId ----------------------------------------
     $AliasEnvironment = $null
+    $AliasClientId = $null
     if ($TenantAlias) {
         if (-not (Test-Path $TenantMapPath)) {
             Write-CmdletError `
@@ -163,20 +231,27 @@ function Connect-OPIM {
         }
         $TenantId = if ($Config -is [hashtable]) { $Config.TenantId } else { [string]$Config }
 
-        # A12: a tenant alias signs in to the cloud it stores, unless -Environment names one. An unknown
-        # stored cloud is refused before anything is signed in.
-        if (-not $Environment) {
-            try {
+        # A12: a tenant alias signs in to the cloud it stores, unless -Environment names one, and with
+        # the client id it stores, unless -ClientId names one. An unknown stored cloud and a stored
+        # client id that is not a GUID are refused before anything is signed in.
+        try {
+            if (-not $Environment) {
                 $AliasEnvironment = Get-OPIMTenantMapEnvironment -Entry $Config -TenantAlias $TenantAlias -TenantMapPath $TenantMapPath -ErrorAction Stop
-            } catch {
-                Remove-OPIMErrorRecord -Record $PSItem
-                $PSCmdlet.WriteError($PSItem)
-                return
             }
+            if (-not $RequestedClientId) {
+                $AliasClientId = Get-OPIMTenantMapClientId -Entry $Config -TenantAlias $TenantAlias -TenantMapPath $TenantMapPath -ErrorAction Stop
+            }
+        } catch {
+            Remove-OPIMErrorRecord -Record $PSItem
+            $PSCmdlet.WriteError($PSItem)
+            return
         }
     }
 
-    $AuthParams = @{ TenantId = $TenantId; IncludeARM = $IncludeARM; DeviceCode = $DeviceCode }
+    # The access mode is always named: Read with -ReadOnly, else ReadWrite, so a Connect-OPIM without
+    # -ReadOnly on a read-only session signs in again read-write, and never inherits the read-only mode.
+    [string]$RequestedAccess = if ($ReadOnly) { 'Read' } else { 'ReadWrite' }
+    $AuthParams = @{ TenantId = $TenantId; IncludeARM = $IncludeARM; DeviceCode = $DeviceCode; Access = $RequestedAccess }
     # The cloud the caller named, else the cloud of the alias, else none: without one,
     # Initialize-OPIMAuth keeps the session's cloud for the session's tenant (OPIM-29). An alias always
     # names one (Global when it stores none), so it never inherits the cloud of a session in another
@@ -186,5 +261,20 @@ function Connect-OPIM {
     } elseif ($AliasEnvironment) {
         $AuthParams.Environment = $AliasEnvironment
     }
+    # The client the caller named, else the client the alias stores, else none: without one,
+    # Initialize-OPIMAuth keeps the session's client for the session's tenant, else the built-in one.
+    if ($RequestedClientId) {
+        $AuthParams.ClientId = $RequestedClientId
+    } elseif ($AliasClientId) {
+        $AuthParams.ClientId = $AliasClientId
+    }
+    # The mode and the kind of client only: never a token, and not the client id itself.
+    [string]$ModeText = if ($RequestedAccess -eq 'Read') { 'read-only' } else { 'read-write' }
+    [string]$ClientText = if ($AuthParams.ContainsKey('ClientId')) {
+        'an own client id'
+    } else {
+        'the client of the session for this tenant, else the built-in Microsoft Graph Command Line Tools'
+    }
+    Write-Verbose "[Connect-OPIM] Signing in $ModeText (Access '$RequestedAccess') with $ClientText."
     Initialize-OPIMAuth @AuthParams
 }
