@@ -158,8 +158,9 @@ AzAuth signs in to Microsoft Graph and to Azure, and it keeps one credential per
 process, shared by both sign-ins and by any `Get-AzToken` call you make yourself. Omnicit.PIM makes
 AzAuth build a new one (AzAuth's `-Force`) for every device code request -- a reused device code
 credential never returns, so every sign-in in device code mode shows a new code -- for every
-sign-in after a token was rejected, and when a change of cloud moves the sign-in authority, since a
-credential keeps the authority it was built at. As far as Omnicit.PIM can tell (not measured), a
+sign-in after a token was rejected, when a change of cloud moves the sign-in authority, since a
+credential keeps the authority it was built at, and for a Microsoft Graph sign-in with another client
+id than the session's, so no credential built for one app answers for another. As far as Omnicit.PIM can tell (not measured), a
 sign-in in the system browser builds a new credential in AzAuth anyway; either way it opens a
 browser window. Omnicit.PIM reuses its own tokens, without asking AzAuth, only while they are for
 the session's tenant, account and cloud and have more than 5 minutes left. Whatever
@@ -190,15 +191,18 @@ pim -TenantAlias corp                                 # signs in again read-writ
 
 The mode stays with the session. The role, group and Azure role cmdlets keep it, so their `Enable-`
 and `Disable-` cmdlets are refused until the session signs in read-write again. `Connect-OPIM`
-without `-ReadOnly` does that, and so do `pim` and `unpim`, which always sign in read-write: running
-them is the request to activate or deactivate. A new session -- a first sign-in, another tenant, a
+without `-ReadOnly` does that, and so do `pim` and `unpim`, which sign in read-write: running
+them is the request to activate or deactivate. `-WhatIf` keeps a read-only session read-only: `pim`
+or `unpim` with `-WhatIf` on a read-only session signs in read-only, since a preview changes nothing.
+A new session -- a first sign-in, another tenant, a
 sign-in after `Disconnect-OPIM` -- is read-write unless `Connect-OPIM -ReadOnly` starts it.
 
 With the built-in client, `-ReadOnly` asks Microsoft Graph Command Line Tools for the read
 permissions listed under [Use your own app registration](#use-your-own-app-registration). Microsoft
 Learn marks every PIM permission of Microsoft Graph as needing an administrator's consent, the read
-ones too, so `-ReadOnly` with the built-in client can still stop at "Approval required" -- for
-example in a tenant where an administrator consented only the read-write permissions to that app.
+ones too, so `-ReadOnly` with the built-in client can still stop at "Approval required" -- possibly
+in a tenant where an administrator consented only the read-write permissions to that app (not
+measured).
 An app registration of your own, consented once by an administrator, is what removes the prompt.
 
 ---

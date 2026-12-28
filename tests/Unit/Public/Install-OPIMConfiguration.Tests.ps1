@@ -645,6 +645,10 @@ Describe 'Install-OPIMConfiguration' {
         }
 
         It 'refuses a non-GUID -ClientId' {
+            # A tenant map that exists, so the refusal is seen to come before it is read and before the
+            # tenant is looked up.
+            Mock -ModuleName Omnicit.PIM Test-Path { return $true } -ParameterFilter { $Path -like '*.psd1' }
+            Mock -ModuleName Omnicit.PIM Import-PowerShellDataFile { return @{} }
             Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ClientId 'abc' -ErrorVariable Errs -ErrorAction SilentlyContinue
             $Errs.Count | Should -Be 1
             $Errs[0].CategoryInfo.Category | Should -Be 'InvalidArgument'
@@ -654,6 +658,8 @@ Describe 'Install-OPIMConfiguration' {
                 "Give the application (client) id of the app registration, for example -ClientId '00000000-0000-0000-0000-000000000000'.")
             Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 0 -Scope It
             Should -Invoke New-Item -ModuleName Omnicit.PIM -Times 0 -Scope It
+            Should -Invoke Get-OPIMCurrentTenantInfo -ModuleName Omnicit.PIM -Times 0 -Exactly -Scope It
+            Should -Invoke Import-PowerShellDataFile -ModuleName Omnicit.PIM -Times 0 -Exactly -Scope It
         }
 
         It 'refuses a non-GUID -ClientId as a non-terminating error' {

@@ -239,7 +239,7 @@ function Initialize-OPIMAuth {
     (14d82eec-204b-4c2f-b7e8-296a70dab67e). With an own client the 'ReadWrite' mode requests read
     permissions on eligibilities, which the module only lists, and read and write permissions on
     assignments. A value that is not a GUID is refused with a terminating InvalidArgument error
-    before any sign-in; an empty value names no client. An own client id needs a tenant: a customer's
+    before any sign-in; a value that is empty or only white space names no client. An own client id needs a tenant: a customer's
     app registration is normally single-tenant and is refused at the 'organizations' endpoint, so a
     call with an own client id and no tenant (no -TenantId and no session) is refused the same way.
     The client is recorded in the auth state (ClientId). When omitted, the session's client is kept for
@@ -399,12 +399,13 @@ function Initialize-OPIMAuth {
     [string]$DefaultGraphClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
     # SEC: an own client id is never ignored or guessed at. A value that is not a GUID is refused before
     # any token request, as an InvalidArgument with no error id (the module's validation errors), and
-    # the calling command stays latched like every refusal in this function. An empty value names no
-    # client, as an empty -TenantId names no tenant. A GUID is kept in its canonical form ('D', lower
-    # case), so every comparison below -- the cache, the change of client, the silent-renewal tracker
-    # and the built-in client itself -- is one of equal strings whatever letter case the caller wrote.
+    # the calling command stays latched like every refusal in this function. A value that is empty or
+    # only white space names no client, as an empty -TenantId names no tenant. A GUID is kept in its
+    # canonical form ('D', lower case), so every comparison below -- the cache, the change of client,
+    # the silent-renewal tracker and the built-in client itself -- is one of equal strings whatever
+    # letter case the caller wrote.
     [string]$RequestedClientId = ''
-    if ($ClientId) {
+    if (-not [string]::IsNullOrWhiteSpace($ClientId)) {
         $ParsedClientId = [guid]::Empty
         if (-not [guid]::TryParse($ClientId, [ref]$ParsedClientId)) {
             Write-CmdletError `

@@ -40,13 +40,15 @@ every pillar cmdlet authenticates on first use. The pillar cmdlets take no `-Env
 
 **`Enable-OPIMMyRole` and `Disable-OPIMMyRole` sign in twice**, handing on their own `-DeviceCode`,
 cloud (the `-Environment` they were given, else the one their `-TenantAlias` stores, else none) and
-client id (the one their `-TenantAlias` stores, else none), and never `-ReadOnly`, so both sign-ins
-are read-write and a read-only session signs in again (ruling: running them asks to activate or
-deactivate):
+client id (the one their `-TenantAlias` stores, else none). A real run never passes `-ReadOnly`, so
+both sign-ins are read-write and a read-only session signs in again (ruling: running them asks to
+activate or deactivate). A `-WhatIf` run (`$WhatIfPreference`, so the parameter or an inherited
+preference) on a session whose `Access` is exactly `Read` passes `-ReadOnly`, so a preview, which
+changes nothing, keeps the session read-only:
 first `Connect-OPIM` for Microsoft Graph, then -- only when an Azure pillar runs (an `-All*` Azure
 switch, a hashtable alias that lists `AzureRoles`, or the plain string form of an alias) --
 `Connect-OPIM -IncludeARM` for the same tenant and cloud, and only then the pillar cmdlets
-(`Enable-OPIMMyRole.ps1:205-234`, `Disable-OPIMMyRole.ps1:189-218`). Each sign-in runs with
+(`Enable-OPIMMyRole.ps1:209-260`, `Disable-OPIMMyRole.ps1:193-244`). Each sign-in runs with
 `-ErrorAction Stop` in a `try` whose catch scrubs first and writes the record. A failed Graph
 sign-in stops the command before anything is listed or changed. A failed Azure sign-in is written
 as a non-terminating error and skips the Azure pillar only -- except under the `Stop` error
@@ -98,16 +100,18 @@ default chain, which could answer as another identity (Azure CLI, Azure PowerShe
 identity). It is tried only when every term holds, each on its own line: the system browser; a
 state that is a dictionary and a request that matches the session (`$SessionMatches`: tenant and
 cloud); no `-ClaimsChallenge`; no `-Force` (so no `-ForceRefresh`, device code, moved authority or
-changed client, each of which clears AzAuth's stored credential); the tracker `$script:_OPIMInteractiveCredential`
-names the client id and tenant the interactive request would pass (`-ceq`); and the state's
+changed client, each of which clears AzAuth's stored credential); the tracker
+`$script:_OPIMInteractiveCredential` names the client id and tenant the interactive request would
+pass (`-ceq`); and the state's
 `ObjectId` and `TokenTenantId` are GUIDs. Its token is accepted only when its own `oid` and `tid`
 claims are those two (R10: never the `TenantId` AzAuth reports); otherwise, or on a throw (scrubbed
 first, a verbose line naming only the exception type) or no token, it is discarded and the
 interactive request runs exactly once. An accepted token takes every check an interactive one takes.
 The tracker (a client id and a tenant, never a token) is cleared before every non-silent request,
 set after a system-browser request returns (Graph: the request's client id -- the Microsoft Graph
-Command Line Tools client id or an own client id -- and the request's tenant; Azure: no client id and the session tenant), never set in device code
-mode, and cleared again when a returned token is refused (`TenantMismatch`, `AccountMismatch`).
+Command Line Tools client id or an own client id -- and the request's tenant; Azure: no client id
+and the session tenant), never set in device code mode, and cleared again when a returned token is
+refused (`TenantMismatch`, `AccountMismatch`).
 AzAuth holds ONE interactive credential, the one the last interactive request built, so a session
 that signs in to both Microsoft Graph and Azure alternates it and still prompts for each renewal;
 a Graph-only session renews silently from its second renewal on. A stored credential whose refresh
@@ -314,8 +318,8 @@ assembly any load context held -- the copy Microsoft.Graph.Authentication ships,
 ships -- and built a public client from it by reflection, which failed beside a
 Microsoft.Graph.Authentication newer than 2.36.0 ("Could not load file or assembly
 'Microsoft.IdentityModel.Abstractions, Version=8.14.0.0, ...'"). A Graph sign-in is now ONE
-`Get-AzToken` call through the nested `Invoke-OPIMAzTokenCall` (`Initialize-OPIMAuth.ps1:243-256`,
-called at `:629`), with these parameters (`:567-580`):
+`Get-AzToken` call through the nested `Invoke-OPIMAzTokenCall` (`Initialize-OPIMAuth.ps1:289-302`,
+called at `:753`), with these parameters (`:691-704`):
 
 - `-Resource`: the table's `GraphResource` for the session's cloud.
 - `-Scope`: the scope list of the session's mode and client, from `Get-OPIMGraphScopeSet` (below).
@@ -346,24 +350,24 @@ be loaded and that it needs PowerShell 7.4 or later. A result without a token is
 **The AzAuth credential and `-Force` (EntraRBAC A17).** AzAuth keeps one credential per
 process, in a static field keyed on neither the tenant nor the authority, shared by both sign-ins
 and by any `Get-AzToken` a user runs, and `-Force` is the only way to make it build a new one. A
-token request, Graph or ARM, passes `-Force` for any of three reasons, each its own term (`:580`,
-`:844`), and the Graph request for a fourth, a changed client (see **Access mode and client id**
-below):
+token request, Graph or ARM, passes `-Force` for any of three reasons, each its own term (`:704`,
+`:972`), and the Graph request for a fourth, a changed client (`$ClientChanged`, `:618-620`; see
+**Access mode and client id** below):
 
 1. `-ForceRefresh`: the token-rejected retry of the Graph transport and the ARM transport's
    refresh after a 401.
-2. Device code mode, on EVERY request (`$DeviceCodeForced`, `:488`): AzAuth reuses the device code
+2. Device code mode, on EVERY request (`$DeviceCodeForced`, `:601`): AzAuth reuses the device code
    credential it built, and a reused device code credential never returns (decompiled in
    EntraRBAC, measured live there), while a new one prints a new code. A device code session whose
    tokens are still valid answers from the cached return, with no request at all.
-3. A moved authority (`$AuthorityMoved`, `:493-496`): the cloud's `AuthorityHost` differs from
+3. A moved authority (`$AuthorityMoved`, `:606-609`): the cloud's `AuthorityHost` differs from
    `$script:_OPIMLastAuthorityHost`, the authority the module last asked AzAuth for. The tracker is
    seeded with the global authority, so a session that only ever uses `Global` gains no `-Force`;
-   it is recorded inside the `try`, BEFORE either token call (`:547`), since `Get-AzToken` builds
+   it is recorded inside the `try`, BEFORE either token call (`:671`), since `Get-AzToken` builds
    the credential and THEN asks for the token, so a sovereign attempt that fails still leaves
    AzAuth's credential at the new authority; and `Disconnect-OPIM` never clears it, since the
    credential outlives the command. After a Graph sign-in in the same call the move is done
-   (`$AuthorityMoved = $false`, `:811`, inside the Graph branch and nowhere else), so the ARM
+   (`$AuthorityMoved = $false`, `:939`, inside the Graph branch and nowhere else), so the ARM
    request after it keeps `-Force` only for the first two reasons, while an ARM-only request after
    a failed sovereign attempt still has it.
 
@@ -460,13 +464,13 @@ maintainer's decision.** `Initialize-OPIMAuth` reads the list for the session's 
 function returns them:
 
 ```text
--Access ReadWrite (the built-in client)        -Access ReadWrite -OwnClient
-RoleEligibilitySchedule.ReadWrite.Directory    RoleEligibilitySchedule.Read.Directory
-RoleAssignmentSchedule.ReadWrite.Directory     RoleAssignmentSchedule.ReadWrite.Directory
+-Access ReadWrite (the built-in client)               -Access ReadWrite -OwnClient
+RoleEligibilitySchedule.ReadWrite.Directory           RoleEligibilitySchedule.Read.Directory
+RoleAssignmentSchedule.ReadWrite.Directory            RoleAssignmentSchedule.ReadWrite.Directory
 PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup  PrivilegedEligibilitySchedule.Read.AzureADGroup
 PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup   PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup
-AdministrativeUnit.Read.All                    AdministrativeUnit.Read.All
-User.Read                                      User.Read
+AdministrativeUnit.Read.All                           AdministrativeUnit.Read.All
+User.Read                                             User.Read
 
 -Access Read (with or without -OwnClient)
 RoleEligibilitySchedule.Read.Directory
@@ -528,7 +532,9 @@ User.Read
   refused before the cached return and every token request, as a terminating `InvalidArgument` with
   no error id, as is a `-ClientId` that is not a GUID; the caller stays latched like every refusal
   in the function. `Connect-OPIM` checks that its `-ClientId` is a GUID itself, before the tenant
-  map is read, and writes that refusal non-terminating.
+  map is read, and writes that refusal non-terminating. In both, and in the `*-OPIMConfiguration`
+  cmdlets, a `-ClientId` that is null, empty or only white space (`[string]::IsNullOrWhiteSpace`)
+  names no client id and is not refused.
 - **The stored client id (A12's model).** `Get-OPIMTenantMapClientId` is the single interpreter of a
   tenant map entry's `ClientId` for a sign-in, modelled on `Get-OPIMTenantMapEnvironment`: `$null`
   for the old string form, `$null`, a table without the key or a blank value; the GUID in its
@@ -605,9 +611,9 @@ read by the cache check and the transports' access gate), `ClientId` (the client
 was issued to, the built-in one when none was asked for; never a secret),
 `GraphSessionFingerprint`, and for
 Azure `ArmToken`, `ArmTokenExpiry`, `ArmTokenTenantId`, `ArmTokenObjectId` and `ArmResourceUrl`
-(`Initialize-OPIMAuth.ps1:790-805`, filled at `:952-956`) -- no Graph token, and the ARM token only
-as a SecureString (A6) -- except that before the first Graph sign-in it holds `DeviceCode` alone,
-when `-DeviceCode` was given (`:400-406`). `AuthorityTenant`, the tenant 0.7.0's MSAL application
+(`Initialize-OPIMAuth.ps1:916-933`, filled at `:1080-1084`) -- no Graph token, and the ARM token
+only as a SecureString (A6) -- except that before the first Graph sign-in it holds `DeviceCode`
+alone, when `-DeviceCode` was given (`:517-523`). `AuthorityTenant`, the tenant 0.7.0's MSAL application
 was built for, is gone with that application. `TenantId` is
 the label the session is pinned to: as requested, or the token's `tid` after a first sign-in under
 `organizations`. `TokenTenantId` is the `tid` of the current Graph token, `ObjectId` its `oid`,
@@ -632,28 +638,28 @@ for both; see **SECURITY**.
 **`Disconnect-OPIM`** clears the module's tokens, the Azure Resource Manager token included, and
 disconnects the Microsoft Graph session; AzAuth keeps its own sign-in, for Microsoft Graph and for
 Azure, in the PowerShell process until the module's next sign-in rebuilds it or the process ends. It
-sets `$script:_OPIMAuthState` to `$null` -- which forgets the ARM token, the cloud and a device code
-mode with the rest of the state -- then calls `Disconnect-MgGraph` with
-`-ErrorAction SilentlyContinue` inside a `try` whose `catch` discards the error
-(`Disconnect-OPIM.ps1:42-44`). It leaves `$script:_OPIMLastAuthorityHost` as it is: the tracker
-records where AzAuth's credential was last built, and that credential outlives the command.
+sets `$script:_OPIMAuthState` to `$null` -- which forgets the ARM token, the cloud, a device code
+mode, the access mode and the client id with the rest of the state -- then calls
+`Disconnect-MgGraph` with `-ErrorAction SilentlyContinue` inside a `try` whose `catch` discards the
+error (`Disconnect-OPIM.ps1:46-48`). It leaves `$script:_OPIMLastAuthorityHost` as it is: the
+tracker records where AzAuth's credential was last built, and that credential outlives the command.
 `Disconnect-MgGraph` ends whatever Graph session the process holds, which is why it is the way out
 of `GraphSessionChanged`. The module calls no Az command, so it ends no Az context, and its ARM token
 lived only in the state. AzAuth's own credential is process-wide and `Disconnect-OPIM` cannot clear
 it: AzAuth builds a new one for every system-browser sign-in, the module passes `-Force` for every
-device code request, every `-ForceRefresh` and every moved authority, and otherwise it ends with
-the process.
+device code request, every `-ForceRefresh`, every moved authority and every Microsoft Graph sign-in
+with another client id than the session's, and otherwise it ends with the process.
 
 **`Invoke-OPIMGraphRequest` owns the Graph transport.** Every request goes through its nested
-`Invoke-OPIMGraphSingle` (`Invoke-OPIMGraphRequest.ps1:436-663`), which calls
-`Invoke-MgGraphRequest` with `-Verbose:$false -ErrorAction Stop` (`:438-443`). Before the first
+`Invoke-OPIMGraphSingle` (`Invoke-OPIMGraphRequest.ps1:445-697`), which calls
+`Invoke-MgGraphRequest` with `-Verbose:$false -ErrorAction Stop` (`:447-452`). Before the first
 attempt, each throttled retry and each other retry it runs the session gate, the latch gate and
 the access gate (see **Access mode and client id**), outside the `try` that sends, and throws
 `GraphSessionChanged`, `SignInRefused` or `ReadOnlySession` without sending
-(`:482-497`, `:595-606`, `:638-648`); the `return` after each throw keeps a caller under
+(`:491-517`, `:615-633`, `:665-682`); the `return` after each throw keeps a caller under
 `-ErrorAction SilentlyContinue` from sending anyway. For the same reason each retry's catch sets a
 flag (`$ClaimsRetryFailed`, `$RefreshRetryFailed`) before its throw, read straight after the `try`
-(`:615`, `:658`): under `SilentlyContinue` with no `try` up the call stack a throw inside a catch
+(`:642`, `:692`): under `SilentlyContinue` with no `try` up the call stack a throw inside a catch
 resumes after the whole `try` statement, and a failed claims retry would otherwise fall on into the
 token-rejected retry -- a new sign-in and a third send. On a failure:
 

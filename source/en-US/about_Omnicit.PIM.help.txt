@@ -128,9 +128,10 @@ LONG DESCRIPTION
     AzAuth keeps one credential per PowerShell process, shared by both sign-ins and by any
     Get-AzToken call you make yourself. The module makes AzAuth build a new one (Get-AzToken
     -Force) for every device code request, so every sign-in in device code mode shows a new
-    code, for every sign-in after a rejected token, and when a change of cloud moves the sign-in
-    authority. Disconnect-OPIM cannot clear that credential; it ends with the PowerShell
-    process, or is replaced at the module's next sign-in.
+    code, for every sign-in after a rejected token, when a change of cloud moves the sign-in
+    authority, and for a Microsoft Graph sign-in with another client id than the session's.
+    Disconnect-OPIM cannot clear that credential; it ends with the PowerShell process, or is
+    replaced at the module's next sign-in.
 
     READ-ONLY SESSIONS
 
@@ -141,9 +142,11 @@ LONG DESCRIPTION
     would be done. The refusal is the module's own, not the token's: Microsoft Entra ID can
     return write permissions consented earlier, and the Azure Resource Manager token cannot be
     narrowed. The role, group and Azure role cmdlets keep the mode of the session. Connect-OPIM
-    without -ReadOnly signs in again read-write, and so do pim and unpim, which always sign in
-    read-write. A new session (a first sign-in, another tenant, after Disconnect-OPIM) is
-    read-write unless Connect-OPIM -ReadOnly starts it. A read-only sign-in requests:
+    without -ReadOnly signs in again read-write, and so do pim and unpim, which sign in
+    read-write. -WhatIf keeps a read-only session read-only: pim or unpim with -WhatIf on a
+    read-only session signs in read-only, since a preview changes nothing. A new session (a
+    first sign-in, another tenant, after Disconnect-OPIM) is read-write unless Connect-OPIM
+    -ReadOnly starts it. A read-only sign-in requests:
 
       RoleEligibilitySchedule.Read.Directory
       RoleAssignmentSchedule.Read.Directory
@@ -323,8 +326,9 @@ LONG DESCRIPTION
     or -AllEligibleAzureRoles to bypass the TenantMap filter and activate
     all eligible roles in the selected categories.
 
-    pim and unpim always sign in read-write, also on a session started with Connect-OPIM
-    -ReadOnly, and with -TenantAlias they sign in with the client id the alias stores.
+    pim and unpim sign in read-write, also on a session started with Connect-OPIM -ReadOnly,
+    and with -TenantAlias they sign in with the client id the alias stores. -WhatIf keeps a
+    read-only session read-only: with -WhatIf they sign in read-only on such a session.
 
     DEFAULT ACTIVATION DURATION
 

@@ -1960,8 +1960,9 @@ Describe 'Disable-OPIMMyRole' {
 
 Describe 'Disable-OPIMMyRole through the real Connect-OPIM (access mode and client id)' {
     # Connect-OPIM is NOT mocked here, so the parameters Initialize-OPIMAuth receives are the ones
-    # Connect-OPIM builds from what unpim hands it. unpim never asks for a read-only session: on a
-    # read-only session it signs in again read-write (Philip's ruling B).
+    # Connect-OPIM builds from what unpim hands it. A real run never asks for a read-only session: on a
+    # read-only session it signs in again read-write (Philip's ruling B). Only a -WhatIf run on a
+    # read-only session asks for read-only, so the preview leaves the session read-only.
     BeforeAll {
         Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
         Mock -ModuleName Omnicit.PIM Get-OPIMDirectoryRole { return @() }
@@ -1982,7 +1983,9 @@ Describe 'Disable-OPIMMyRole through the real Connect-OPIM (access mode and clie
         [System.IO.File]::WriteAllText($script:RealMapPath, ($MapLines -join "`n"))
     }
     BeforeEach {
-        # A read-only session: unpim must still ask for ReadWrite.
+        # A read-only session in the state. Initialize-OPIMAuth is mocked, so the state signs nothing in;
+        # unpim reads its Access only to decide whether a -WhatIf run keeps the session read-only. Each
+        # test asserts the Access that Connect-OPIM hands to Initialize-OPIMAuth.
         InModuleScope Omnicit.PIM {
             $script:_OPIMAuthState = @{ TenantId = '00000000-0000-0000-0000-000000000001'; TokenTenantId = '00000000-0000-0000-0000-000000000001'; Environment = 'Global'; Access = 'Read' }
         }
@@ -2002,6 +2005,46 @@ Describe 'Disable-OPIMMyRole through the real Connect-OPIM (access mode and clie
         Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times $Calls -Exactly -Scope It
         Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times $Calls -Exactly -Scope It -ParameterFilter {
             $Access -ceq 'ReadWrite'
+        }
+    }
+
+    It '-WhatIf on a read-only session keeps it read-only: Initialize-OPIMAuth receives Access Read, never ReadWrite, for <Name>' -ForEach @(
+        @{ Name = 'an alias'; Splat = @{ TenantAlias = 'own' }; Calls = 2 }
+        @{ Name = 'an -AllActivated* switch'; Splat = @{ AllActivatedDirectoryRoles = $true }; Calls = 1 }
+    ) {
+        Disable-OPIMMyRole @Splat -TenantMapPath $script:RealMapPath -WhatIf -ErrorVariable Errs -ErrorAction SilentlyContinue
+        $Errs.Count | Should -Be 0
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times $Calls -Exactly -Scope It
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times $Calls -Exactly -Scope It -ParameterFilter {
+            $Access -ceq 'Read'
+        }
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Exactly -Scope It -ParameterFilter {
+            $Access -ceq 'ReadWrite'
+        }
+    }
+
+    It '-WhatIf on a read-write session still hands Access ReadWrite to Initialize-OPIMAuth' {
+        InModuleScope Omnicit.PIM { $script:_OPIMAuthState.Access = 'ReadWrite' }
+        Disable-OPIMMyRole -AllActivatedDirectoryRoles -WhatIf -ErrorVariable Errs -ErrorAction SilentlyContinue
+        $Errs.Count | Should -Be 0
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+            $Access -ceq 'ReadWrite'
+        }
+    }
+
+    It 'a real run on a read-only session (<Name>) hands Access ReadWrite to Initialize-OPIMAuth (ruling B)' -ForEach @(
+        @{ Name = 'no -WhatIf'; Splat = @{ AllActivatedDirectoryRoles = $true; Confirm = $false } }
+        @{ Name = '-WhatIf:$false'; Splat = @{ AllActivatedDirectoryRoles = $true; Confirm = $false; WhatIf = $false } }
+    ) {
+        Disable-OPIMMyRole @Splat -ErrorVariable Errs -ErrorAction SilentlyContinue
+        $Errs.Count | Should -Be 0
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+            $Access -ceq 'ReadWrite'
+        }
+        Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Exactly -Scope It -ParameterFilter {
+            $Access -ceq 'Read'
         }
     }
 

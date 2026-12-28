@@ -22,11 +22,20 @@ BeforeAll {
     # and Invoke throws (CI run 37657935494, green locally under Continue).
     function Invoke-OutsideAnyTry {
         param([Parameter(Mandatory)][string]$Script)
+        # The records the run added to $Error, newest first, as the ARM test file's twin reads them.
+        $Marker = if ($global:Error.Count -gt 0) { $global:Error[0] } else { $null }
         $Shell = [powershell]::Create([System.Management.Automation.RunspaceMode]::CurrentRunspace)
         try {
             $null = $Shell.AddScript('param($Module) & $Module { $ErrorActionPreference = ''Continue''; ' + $Script + '}').AddArgument((Get-Module Omnicit.PIM))
             $Output = $Shell.Invoke()
-            [pscustomobject]@{ Output = @($Output | Where-Object { $null -ne $_ }) }
+            $Added = foreach ($Record in @($global:Error)) {
+                if ($null -ne $Marker -and [object]::ReferenceEquals($Record, $Marker)) { break }
+                $Record
+            }
+            [pscustomobject]@{
+                Output   = @($Output | Where-Object { $null -ne $_ })
+                ErrorIds = @($Added | ForEach-Object { [string]$_.FullyQualifiedErrorId })
+            }
         } finally {
             $Shell.Dispose()
         }
@@ -2002,6 +2011,7 @@ Describe 'Invoke-OPIMGraphRequest' {
             InModuleScope Omnicit.PIM { Mock Invoke-MgGraphRequest { @{ id = 'sent' } } }
             $Run = Invoke-OutsideAnyTry -Script '$ErrorActionPreference = ''SilentlyContinue''; $R = Invoke-OPIMGraphRequest -Method POST -Uri ''v1.0/some/requests'' -Body @{}; $R'
             $Run.Output.Count | Should -Be 0
+            $Run.ErrorIds | Should -Be @('ReadOnlySession')
             Should -Invoke -ModuleName Omnicit.PIM Invoke-MgGraphRequest -Times 0 -Exactly -Scope It
         }
 

@@ -77,7 +77,8 @@ function Connect-OPIM {
     Connect-OPIM -TenantAlias corp -ReadOnly
     Sign in read-only to the tenant of the 'corp' alias. Get-OPIMDirectoryRole and the other Get-
     cmdlets list as usual, and an Enable- or Disable- cmdlet for one role or group is refused with
-    ReadOnlySession. pim and unpim sign in again read-write.
+    ReadOnlySession. pim and unpim sign in again read-write, except with -WhatIf, which keeps the
+    session read-only.
 
     .EXAMPLE
     Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId '00000000-0000-0000-0000-000000000000'
@@ -142,14 +143,17 @@ function Connect-OPIM {
 
     Without -ReadOnly, Connect-OPIM signs in read-write, so it returns a read-only session to
     read-write. The other cmdlets keep the session's mode, except pim (Enable-OPIMMyRole) and unpim
-    (Disable-OPIMMyRole), which sign in again read-write. With the built-in Microsoft Graph Command
-    Line Tools application, -ReadOnly may still need an administrator's consent to the read
-    permissions in a tenant where only the write permissions were consented; see the README.
+    (Disable-OPIMMyRole), which sign in again read-write; -WhatIf keeps a read-only session
+    read-only, so pim -WhatIf and unpim -WhatIf sign in read-only there. With the built-in
+    Microsoft Graph Command Line Tools application, -ReadOnly may still need an administrator's
+    consent to the read permissions in a tenant where only the write permissions were consented;
+    see the README.
 
     .PARAMETER ClientId
     The application (client) ID of your own app registration to sign in to Microsoft Graph with,
     instead of the built-in Microsoft Graph Command Line Tools application. A GUID; any other value is
-    refused with an error, and nothing is signed in. It wins over a client id the tenant alias stores
+    refused with an error, and nothing is signed in. A value that is empty or only white space names
+    no client id, as if -ClientId were not given. It wins over a client id the tenant alias stores
     (Install-OPIMConfiguration -ClientId, Set-OPIMConfiguration -ClientId). Without it, a tenant alias
     signs in with the client id it stores, if any; otherwise a call for the session's tenant keeps the
     session's client, and any other call uses the built-in application. Another client id than the
@@ -184,9 +188,10 @@ function Connect-OPIM {
     # SEC: an own client id is never ignored or guessed at. A value that is not a GUID is refused
     # before the tenant map is read or anything is signed in, as an InvalidArgument with no error id,
     # like Initialize-OPIMAuth's own refusal -- but non-terminating, since a public function never
-    # throws. A GUID is passed on in its canonical form ('D', lower case). An empty value names none.
+    # throws. A GUID is passed on in its canonical form ('D', lower case). A value that is empty or
+    # only white space names none, as in Initialize-OPIMAuth and the *-OPIMConfiguration cmdlets.
     [string]$RequestedClientId = ''
-    if ($ClientId) {
+    if (-not [string]::IsNullOrWhiteSpace($ClientId)) {
         $ParsedClientId = [guid]::Empty
         if (-not [guid]::TryParse($ClientId, [ref]$ParsedClientId)) {
             Write-CmdletError `

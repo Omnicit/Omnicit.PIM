@@ -42,13 +42,17 @@ function Disable-OPIMMyRole {
         unpim -TenantAlias contoso
         unpim -AllActivated -Confirm:$false
 
-    unpim always signs in read-write: on a session connected with Connect-OPIM -ReadOnly it signs in
+    unpim signs in read-write: on a session connected with Connect-OPIM -ReadOnly it signs in
     again with the write permissions before it deactivates anything, while the per-role cmdlets such
     as Disable-OPIMDirectoryRole keep the read-only mode and are refused with ReadOnlySession. With
     -TenantAlias it signs in with the client id the alias stores (Install-OPIMConfiguration -ClientId
     or Set-OPIMConfiguration -ClientId); an alias that stores none, and the -AllActivated* forms, keep
     the client of a session in the same tenant, else use the built-in Microsoft Graph Command Line
     Tools application. A stored client id that is not a GUID is refused before any sign-in.
+
+    -WhatIf keeps a read-only session read-only: an unpim -WhatIf run (the parameter or an inherited
+    $WhatIfPreference) on a session connected with Connect-OPIM -ReadOnly signs in read-only, since
+    a preview changes nothing. Any other session, and every run without -WhatIf, signs in read-write.
 
     .EXAMPLE
     Disable-OPIMMyRole -TenantAlias contoso
@@ -208,10 +212,15 @@ function Disable-OPIMMyRole {
         $ConnectParams.Environment = $AliasEnvironment
     }
     # The client id an alias stores is passed on; the -All* form passes none, so the session's client
-    # is kept. -ReadOnly is never passed: Connect-OPIM then asks for ReadWrite, so unpim on a read-only
-    # session signs in again read-write (Philip's ruling B).
+    # is kept. A real run never passes -ReadOnly: Connect-OPIM then asks for ReadWrite, so unpim on a
+    # read-only session signs in again read-write (Philip's ruling B). A -WhatIf run (the parameter or
+    # an inherited preference) on a read-only session passes -ReadOnly, so a preview, which changes
+    # nothing, never turns the session read-write.
     if ($AliasClientId) {
         $ConnectParams.ClientId = $AliasClientId
+    }
+    if ($WhatIfPreference -and [string]$script:_OPIMAuthState.Access -ceq 'Read') {
+        $ConnectParams.ReadOnly = $true
     }
     try {
         Connect-OPIM @ConnectParams

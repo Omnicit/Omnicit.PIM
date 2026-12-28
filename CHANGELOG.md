@@ -30,9 +30,10 @@ Sign in with an app registration of your own, or read-only.
   `Disable-` cmdlet on such a session writes the error and sends nothing. The PIM read permissions
   of Microsoft Graph need an administrator's consent too, so `-ReadOnly` with the built-in client
   can still ask for approval.
-- `pim` and `unpim` always sign in read-write: on a read-only session they sign in again with the
-  write permissions before they act. `Connect-OPIM` without `-ReadOnly` signs in read-write as
-  well, and another mode or another client id than the session's is a new sign-in.
+- `pim` and `unpim` sign in read-write: on a read-only session they sign in again with the
+  write permissions before they act. `-WhatIf` keeps a read-only session read-only. `Connect-OPIM`
+  without `-ReadOnly` signs in read-write as well, and another mode or another client id than the
+  session's is a new sign-in.
 
 ## [0.7.3] - 2026-12-04
 

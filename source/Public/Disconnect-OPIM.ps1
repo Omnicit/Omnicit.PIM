@@ -13,13 +13,17 @@ function Disconnect-OPIM {
     token lives in the Graph SDK's session.
     Then it calls Disconnect-MgGraph to end the Microsoft Graph SDK session of this PowerShell
     process. Clearing the auth state also forgets a device code sign-in mode (-DeviceCode), so the
-    next sign-in uses the system browser unless -DeviceCode is given again.
+    next sign-in uses the system browser unless -DeviceCode is given again. It also forgets the
+    read-only mode (Connect-OPIM -ReadOnly) and the own client id (-ClientId), so the next sign-in is
+    read-write with the built-in client unless they are given again (or a tenant alias stores the
+    client id).
 
     AzAuth, which signs in to Microsoft Graph and to Azure, keeps a credential of its own in the
     process, which Disconnect-OPIM cannot clear. As far as the module can tell (not measured),
     AzAuth builds a new credential for every sign-in in the system browser; the module asks it to
     rebuild one (Get-AzToken -Force) for every device code sign-in, every sign-in after a rejected
-    token and every change of the sign-in authority; otherwise it ends with the PowerShell process.
+    token, every change of the sign-in authority and every Microsoft Graph sign-in with another
+    client id than the session's; otherwise it ends with the PowerShell process.
 
     After calling Disconnect-OPIM, the next PIM cmdlet (or an explicit Connect-OPIM) will
     trigger a fresh authentication prompt: in the system browser, or with a device code when

@@ -323,11 +323,24 @@ Describe 'Connect-OPIM' {
             }
         }
 
-        It 'passes no ClientId for an empty -ClientId' {
-            Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId ''
+        It 'passes no ClientId and writes no error for a -ClientId that is <Name>' -ForEach @(
+            @{ Name = 'empty'; Value = '' }
+            @{ Name = 'a space'; Value = ' ' }
+            @{ Name = 'only white space'; Value = " `t " }
+        ) {
+            Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId $Value -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
             Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It
             Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It -ParameterFilter {
                 $PesterBoundParameters.ContainsKey('ClientId')
+            }
+        }
+
+        It 'a white-space -ClientId names none, so the alias''s stored ClientId is passed' {
+            Connect-OPIM -TenantAlias 'own' -TenantMapPath $script:ClientMapPath -ClientId ' ' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq '11111111-2222-3333-4444-555555555555'
             }
         }
 

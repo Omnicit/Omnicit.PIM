@@ -5393,6 +5393,29 @@ Describe 'Initialize-OPIMAuth' {
             $Result.State.Access | Should -BeExactly $Asked
         }
 
+        It 'a change from Read to ReadWrite on the same tenant, with the interactive credential recorded, renews silently with the ReadWrite set' {
+            # What a live run showed: pim on a read-only session (then also under -WhatIf) signed in
+            # again read-write through the silent renewal, with no prompt. The change of mode sets no
+            # -Force (only a change of client does), so the silent renewal answers for the same client
+            # and tenant, asked for the ReadWrite scopes.
+            $State = New-RenewalState -Valid
+            $State.Access = 'Read'
+            $State.ClientId = $GraphClientId
+            $Result = Invoke-RenewalSignIn -State $State -Tracker (New-TestTracker -Code Graph) -Arguments @{ TenantId = $TenantA; Access = 'ReadWrite' }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 0 -Arm 0 -SilentGraph 1
+            $Call = (Get-AzTokenCall -Kind Graph -Silent $true)[0]
+            foreach ($Absent in 'Interactive', 'DeviceCode', 'Force') {
+                $Call.Keys | Should -Not -Contain $Absent -Because "the silent request carries no $Absent"
+            }
+            ($Call.Scope -join ',') | Should -BeExactly ($GraphScopeList -join ',')
+            $Result.State.Access | Should -BeExactly 'ReadWrite'
+            $Result.State.ClientId | Should -BeExactly $GraphClientId
+            $Result.SameTracker | Should -BeTrue
+            $Result.Verbose | Should -Contain '[Initialize-OPIMAuth] Renewed the session silently.'
+        }
+
         It 'a valid session whose state records no <Missing> is a miss' -ForEach @(
             @{ Missing = 'Access' }
             @{ Missing = 'ClientId' }
@@ -5548,7 +5571,6 @@ Describe 'Initialize-OPIMAuth' {
 
         It '-ClientId not a GUID is refused before Get-AzToken: <Name>' -ForEach @(
             @{ Name = 'a name'; Value = 'my-app' }
-            @{ Name = 'white space'; Value = ' ' }
             @{ Name = 'a GUID with a character too many'; Value = '44444444-4444-4444-4444-4444444444444' }
         ) {
             $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $Value }
@@ -5563,6 +5585,23 @@ Describe 'Initialize-OPIMAuth' {
             $Result.State | Should -BeNullOrEmpty
             # As every refusal in the function, the calling command stays latched (EntraRBAC A19).
             $Result.Refusal | Should -BeExactly 'Invoke-RenewalCommand'
+        }
+
+        It 'a -ClientId that is <Name> names no client: the built-in client signs in, with no error' -ForEach @(
+            @{ Name = 'empty'; Value = '' }
+            @{ Name = 'a space'; Value = ' ' }
+            @{ Name = 'only white space'; Value = " `t " }
+        ) {
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $Value }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            $Result.Errors | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0 -Key 'Interactive'
+            $Call = (Get-AzTokenCall -Kind Graph)[0]
+            $Call.ClientId | Should -BeExactly $GraphClientId
+            ($Call.Scope -join ',') | Should -BeExactly ($GraphScopeList -join ',')
+            $Result.State.ClientId | Should -BeExactly $GraphClientId
+            $Result.Refusal | Should -BeNullOrEmpty
         }
 
         It 'an own -ClientId with no tenant is refused before Get-AzToken, with the message: <Name>' -ForEach @(

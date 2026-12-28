@@ -89,8 +89,8 @@ function Install-OPIMConfiguration {
     .PARAMETER ClientId
     The application (client) id of the app registration the alias signs in to Microsoft Graph with,
     as a GUID in any of its forms and letter cases; it is stored in its lower-case form
-    (00000000-0000-0000-0000-000000000000). Without -ClientId, or with an empty one, no client id is
-    stored and the alias signs in with the default client. A value that is not a GUID writes an
+    (00000000-0000-0000-0000-000000000000). Without -ClientId, or with one that is empty or only
+    white space, no client id is stored and the alias signs in with the default client. A value that is not a GUID writes an
     error and stores nothing.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
@@ -175,7 +175,7 @@ function Install-OPIMConfiguration {
     end {
         # -- Validate -ClientId before anything is read or written --------------
         # Stored in the lower-case 'D' form, the form the sign-in compares client ids in. A value that
-        # is not a GUID is refused here and nothing is written; an empty one stores no client id.
+        # is not a GUID is refused here and nothing is written; an empty or white-space one stores none.
         $ResolvedClientId = $null
         if (-not [string]::IsNullOrWhiteSpace($ClientId)) {
             $ParsedClientId = [guid]::Empty
