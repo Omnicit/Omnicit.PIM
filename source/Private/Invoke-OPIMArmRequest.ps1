@@ -19,10 +19,14 @@ function Invoke-OPIMArmRequest {
     and every page of a -All read -- the ARM gate, Get-OPIMArmRefusal, refuses a request made for a
     command whose sign-in was refused (SignInRefused), and a request whose ARM token was issued for
     another tenant (TenantMismatch) or another account (AccountMismatch) than the module's Graph
-    session. A refused request is never sent. A request is never sent without a usable ARM token
-    either: when the session holds none -- no state, a state without the Graph session's tenant
-    (TokenTenantId), no ArmToken, or an empty SecureString -- it is refused after the gate and before
-    anything is sent, with ArmTokenAcquisitionFailed. Run Connect-OPIM -IncludeARM to sign in to Azure.
+    session. A refused request is never sent. Between the latch read and the token claims stands the
+    access gate: a write (Test-OPIMWriteRequest: any method but GET) on a session whose auth state
+    Access is not exactly 'ReadWrite' -- a read-only sign-in, a state without Access, or no state --
+    is refused with ReadOnlySession (New-OPIMReadOnlySessionError), terminating, before any token is
+    read and before anything is sent; a GET is always let through. A request is never sent without a
+    usable ARM token either: when the session holds none -- no state, a state without the Graph
+    session's tenant (TokenTenantId), no ArmToken, or an empty SecureString -- it is refused after the
+    gates and before anything is sent, with ArmTokenAcquisitionFailed. Run Connect-OPIM -IncludeARM to sign in to Azure.
     Nor does a request ever leave the session's ARM host: the uri of every request -- the host and the
     caller's path, or a page's path -- must parse as an absolute https uri on that host and on the
     port of the session's ARM url, or it is refused before anything is sent, with a terminating error
@@ -156,6 +160,31 @@ function Invoke-OPIMArmRequest {
         $CallTarget = ($CallPath -split '\?', 2)[0]
         # SECURITY: the method and the path without its query. Never the token, never the body.
         Write-Verbose "[Invoke-OPIMArmRequest] $CallMethod $CallTarget"
+
+        # SEC (EntraRBAC A19): the latch first, so a request made for a command whose sign-in was refused
+        # is still reported as SignInRefused when the access gate below would refuse it too. Get-OPIMArmRefusal
+        # reads the latch again and finds nothing more; it is read here because the access gate must
+        # stand before that gate's read of the ARM token's claims. The return is load-bearing: under
+        # -ErrorAction SilentlyContinue with no try up the call stack a function carries on past its own
+        # throw.
+        $SignInRefusal = Get-OPIMSignInRefusal
+        if ($null -ne $SignInRefusal) {
+            throw (New-OPIMSignInRefusedError -Command $SignInRefusal)
+            return
+        }
+
+        # SEC (read-only session): never an ARM write on a session signed in read-only. After the latch,
+        # and before the ARM gate's token claims, the token check and the host check, so a refused write
+        # reads no token. Test-OPIMWriteRequest owns what a write is (any method but GET), and only an
+        # Access of exactly 'ReadWrite' may send one: a state without Access, or no state, counts as
+        # read-only, so this fails closed. Every send of this wrapper passes here -- the first attempt,
+        # each throttled retry, the 401 retry (whose refresh may leave the session read-only) and every
+        # page. The return is load-bearing, as above.
+        if ((Test-OPIMWriteRequest -Method $CallMethod -Uri $CallPath -Transport 'Arm') -and
+            -not ([string]$script:_OPIMAuthState.Access -ceq 'ReadWrite')) {
+            throw (New-OPIMReadOnlySessionError -Method $CallMethod)
+            return
+        }
 
         # SEC (EntraRBAC A19, OPIM-08, A3): the ARM gate before every request -- the first attempt, each
         # throttled retry, the 401 retry (a refused refresh latches Invoke-OPIMArmWithRefresh) and every

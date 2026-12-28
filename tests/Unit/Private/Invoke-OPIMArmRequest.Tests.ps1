@@ -24,10 +24,13 @@ BeforeAll {
         [System.Net.NetworkCredential]::new('', (New-OPIMTestAccessToken -TenantId $TenantId -ObjectId $ObjectId)).SecurePassword
     }
 
-    # The auth state of a module sign-in with an ARM token for the session's tenant and account.
+    # The auth state of a module sign-in with an ARM token for the session's tenant and account. A
+    # cmdlet's own sign-in is ReadWrite, so the state may send a write; the access gate's context
+    # changes Access where it tests the gate.
     function script:New-ArmTestState {
         param([AllowNull()]$ArmToken = (New-ArmTestToken))
         @{
+            Access           = 'ReadWrite'
             TenantId         = 'contoso.onmicrosoft.com'
             TokenTenantId    = '22222222-2222-2222-2222-222222222222'
             ObjectId         = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
@@ -1718,6 +1721,167 @@ Describe 'Invoke-OPIMArmRequest' {
             $R.Caught.FullyQualifiedErrorId | Should -BeLike "$Kind*"
             $R.Result | Should -BeNullOrEmpty
             Should -Invoke -ModuleName Omnicit.PIM Invoke-WebRequest -Times 1 -Exactly -Scope It
+        }
+    }
+
+    Context 'When the session was signed in read-only (the access gate)' {
+        # A write -- any method but GET (Test-OPIMWriteRequest) -- is sent only on a state whose Access
+        # is exactly 'ReadWrite'. The gate stands after the latch read and before the ARM gate's token
+        # claims, the token check and the host check, so a refused write reads no token and sends
+        # nothing. Every send of the wrapper passes it: the first attempt, each throttled retry, the
+        # 401 retry and every page.
+        It 'refuses a <Method> write on a state with Access Read with ReadOnlySession, sends nothing and never converts the ARM token' -ForEach @(
+            @{ Method = 'PUT' }
+            @{ Method = 'POST' }
+            @{ Method = 'PATCH' }
+            @{ Method = 'DELETE' }
+            @{ Method = 'delete' }
+        ) {
+            $State = New-ArmTestState
+            $State.Access = 'Read'
+            Set-ArmTestState -State $State
+            $Caught = InModuleScope Omnicit.PIM -Parameters @{ M = $Method } {
+                param($M)
+                Mock Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{"id":"x"}' } }
+                Mock Get-OPIMTokenTenantId { '22222222-2222-2222-2222-222222222222' }
+                Mock Get-OPIMTokenObjectId { 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }
+                $Caught = $null
+                try { $null = Invoke-OPIMArmRequest -Method $M -Path '/x/providers/Microsoft.Authorization/roleAssignmentScheduleRequests/y?api-version=2020-10-01' -Body @{ properties = @{} } } catch { $Caught = $PSItem }
+                Should -Invoke Get-OPIMTokenTenantId -Times 0 -Exactly -Scope It
+                Should -Invoke Get-OPIMTokenObjectId -Times 0 -Exactly -Scope It
+                $Caught
+            }
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-WebRequest -Times 0 -Exactly -Scope It
+            $Caught | Should -Not -BeNullOrEmpty
+            $Caught.FullyQualifiedErrorId | Should -BeExactly 'ReadOnlySession'
+            $Caught.CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::PermissionDenied)
+            $Caught.TargetObject | Should -BeExactly $Method.ToUpperInvariant()
+        }
+
+        It 'refuses a write on a state without Access (<Name>) with ReadOnlySession' -ForEach @(
+            @{ Name = 'no Access key'; Shape = 'NoKey' }
+            @{ Name = 'a null Access'; Shape = 'Null' }
+            @{ Name = 'an empty Access'; Shape = 'Empty' }
+            @{ Name = 'readwrite in another letter case'; Shape = 'Case' }
+            @{ Name = 'no auth state at all'; Shape = 'NoState' }
+        ) {
+            $State = New-ArmTestState
+            switch ($Shape) {
+                'NoKey' { $State.Remove('Access') }
+                'Null' { $State.Access = $null }
+                'Empty' { $State.Access = '' }
+                'Case' { $State.Access = 'readwrite' }
+                'NoState' { $State = $null }
+            }
+            Set-ArmTestState -State $State
+            $Caught = InModuleScope Omnicit.PIM {
+                Mock Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{"id":"x"}' } }
+                Mock Get-OPIMTokenTenantId { '22222222-2222-2222-2222-222222222222' }
+                try { $null = Invoke-OPIMArmRequest -Method PUT -Path '/x?api-version=2020-10-01' -Body @{ properties = @{} } } catch { $PSItem }
+                Should -Invoke Get-OPIMTokenTenantId -Times 0 -Exactly -Scope It
+            }
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-WebRequest -Times 0 -Exactly -Scope It
+            # Not ArmTokenAcquisitionFailed for the state without a token: the gate comes before the token read.
+            $Caught.FullyQualifiedErrorId | Should -BeExactly 'ReadOnlySession'
+        }
+
+        It 'sends a GET on a Read state' {
+            $State = New-ArmTestState
+            $State.Access = 'Read'
+            Set-ArmTestState -State $State
+            Mock -ModuleName Omnicit.PIM Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{"value":[{"id":"a"}]}' } }
+            $Result = InModuleScope Omnicit.PIM { Invoke-OPIMArmRequest -Path '/subscriptions?api-version=2022-12-01' -All }
+            @($Result.value)[0].id | Should -BeExactly 'a'
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-WebRequest -Times 1 -Exactly -Scope It -ParameterFilter { $Method -eq 'GET' }
+        }
+
+        It 'sends a write on a ReadWrite state' {
+            $State = New-ArmTestState
+            $State.Access = 'ReadWrite'
+            Set-ArmTestState -State $State
+            Mock -ModuleName Omnicit.PIM Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 201; Content = '{"id":"x"}' } }
+            $Result = InModuleScope Omnicit.PIM { Invoke-OPIMArmRequest -Method PUT -Path '/x?api-version=2020-10-01' -Body @{ properties = @{} } }
+            $Result.id | Should -BeExactly 'x'
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-WebRequest -Times 1 -Exactly -Scope It -ParameterFilter { $Method -eq 'PUT' }
+        }
+
+        It 'refuses a write on a Read state from a latched command as SignInRefused (the latch comes first)' {
+            $State = New-ArmTestState
+            $State.Access = 'Read'
+            Set-ArmTestState -State $State
+            Mock -ModuleName Omnicit.PIM Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{}' } }
+            $Caught = InModuleScope Omnicit.PIM {
+                function Initialize-StandIn { $null = Lock-OPIMSignIn }
+                function Invoke-RefusedCommand {
+                    [CmdletBinding()]
+                    param()
+                    Initialize-StandIn
+                    $Caught = $null
+                    try { $null = Invoke-OPIMArmRequest -Method PUT -Path '/x?api-version=2020-10-01' -Body @{} } catch { $Caught = $PSItem }
+                    $Caught
+                }
+                Invoke-RefusedCommand
+            }
+            $Caught.FullyQualifiedErrorId | Should -BeLike 'SignInRefused*'
+            $Caught.TargetObject | Should -BeExactly 'Invoke-RefusedCommand'
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-WebRequest -Times 0 -Exactly -Scope It
+        }
+
+        It 'never sends the 401 retry of a write when the refresh leaves the session read-only' {
+            # The first PUT goes out on a ReadWrite state and is rejected; the refresh signs in again
+            # read-only. The retry passes the gate again and is refused: only the first PUT is sent.
+            Mock -ModuleName Omnicit.PIM Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 401; Content = '{}' } }
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth { & (Get-Module Omnicit.PIM) { $script:_OPIMAuthState['Access'] = 'Read' } }
+            $Caught = InModuleScope Omnicit.PIM {
+                try { $null = Invoke-OPIMArmRequest -Method PUT -Path '/x?api-version=2020-10-01' -Body @{ properties = @{} } } catch { $PSItem }
+            }
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter { $ForceRefresh -and $IncludeARM }
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-WebRequest -Times 1 -Exactly -Scope It
+            $Caught.FullyQualifiedErrorId | Should -BeExactly 'ReadOnlySession'
+        }
+
+        It 'sends nothing and leaves ReadOnlySession as the only record when no try stands up the call stack' {
+            $State = New-ArmTestState
+            $State.Access = 'Read'
+            Set-ArmTestState -State $State
+            Mock -ModuleName Omnicit.PIM Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 201; Content = '{"id":"sent"}' } }
+            $Run = Invoke-OutsideAnyTry -Script '$R = Invoke-OPIMArmRequest -Method PUT -Path ''/x?api-version=2020-10-01'' -Body @{ properties = @{} } -ErrorAction SilentlyContinue; $R'
+            $Run.Output.Count | Should -Be 0
+            $Run.ErrorIds | Should -Be @('ReadOnlySession')
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-WebRequest -Times 0 -Exactly -Scope It
+        }
+
+        It 'checks the access gate in the request function after the latch read and before the ARM gate' {
+            # Static check on the function as the module loaded it: Invoke-OPIMArmSingle holds every
+            # send, so the order there is the order of every request.
+            $Ast = InModuleScope Omnicit.PIM { (Get-Command Invoke-OPIMArmRequest).ScriptBlock.Ast }
+            $Single = @($Ast.Body.FindAll({
+                        param($Node)
+                        $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq 'Invoke-OPIMArmSingle'
+                    }, $true))
+            $Single.Count | Should -Be 1
+            $Statements = @($Single[0].Body.EndBlock.Statements)
+            $Find = {
+                param([scriptblock]$Test)
+                for ($I = 0; $I -lt $Statements.Count; $I++) { if (& $Test $Statements[$I]) { return $I } }
+                return -1
+            }
+            $Latch = & $Find { param($S) $S.Extent.Text -match '^\$SignInRefusal\s*=\s*Get-OPIMSignInRefusal' }
+            $Access = & $Find { param($S) $S -is [System.Management.Automation.Language.IfStatementAst] -and $S.Clauses[0].Item1.Extent.Text -match 'Test-OPIMWriteRequest' }
+            $ArmGate = & $Find { param($S) $S.Extent.Text -match '^\$ArmRefusal\s*=\s*Get-OPIMArmRefusal' }
+            $TokenRead = & $Find { param($S) $S.Extent.Text -match '^\$ArmToken\s*=\s*\$null' }
+            $Latch | Should -BeGreaterOrEqual 0
+            $Access | Should -BeGreaterThan $Latch
+            $ArmGate | Should -BeGreaterThan $Access
+            $TokenRead | Should -BeGreaterThan $ArmGate
+            $Gate = $Statements[$Access]
+            $Gate.Clauses[0].Item1.Extent.Text | Should -Match "-Transport\s+'Arm'"
+            $Gate.Clauses[0].Item1.Extent.Text | Should -Match "-ceq\s+'ReadWrite'"
+            $Body = $Gate.Clauses[0].Item2.Statements
+            $Body.Count | Should -Be 2
+            $Body[0] | Should -BeOfType [System.Management.Automation.Language.ThrowStatementAst]
+            $Body[0].Extent.Text | Should -Match 'New-OPIMReadOnlySessionError\s+-Method\s+\$CallMethod'
+            $Body[1] | Should -BeOfType [System.Management.Automation.Language.ReturnStatementAst]
         }
     }
 
