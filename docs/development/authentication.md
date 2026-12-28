@@ -17,24 +17,32 @@ Resource Manager transport),
 `Lock-OPIMSignIn`, `Unlock-OPIMSignIn` and `Get-OPIMSignInRefusal` (the sign-in latch),
 `Get-OPIMArmRefusal` (the ARM gate), `Remove-OPIMErrorRecord` (the bearer scrub),
 `Get-OPIMCloudEndpoint` (the cloud table), `Get-OPIMTenantMapEnvironment` (the cloud a tenant
-map entry stores) and `Get-OPIMPageWalkLimit` (the page limit of both transports' `-All` walks).
-`New-OPIMTenantMismatchError`, `New-OPIMAccountMismatchError`, `New-OPIMGraphSessionChangedError`
-and `New-OPIMSignInRefusedError` are the single owners of the `TenantMismatch`, `AccountMismatch`,
-`GraphSessionChanged` and `SignInRefused` ids and messages; build those records nowhere else.
+map entry stores), `Get-OPIMTenantMapClientId` (the client id a tenant map entry stores),
+`Get-OPIMGraphScopeSet` (the Graph scope lists), `Test-OPIMWriteRequest` (which request is a write,
+for the access gate) and `Get-OPIMPageWalkLimit` (the page limit of both transports' `-All` walks).
+`New-OPIMTenantMismatchError`, `New-OPIMAccountMismatchError`, `New-OPIMGraphSessionChangedError`,
+`New-OPIMSignInRefusedError` and `New-OPIMReadOnlySessionError` are the single owners of the
+`TenantMismatch`, `AccountMismatch`, `GraphSessionChanged`, `SignInRefused` and `ReadOnlySession`
+ids and messages; build those records nowhere else.
 
 **`Initialize-OPIMAuth` is the single entry point.** The nine pillar cmdlets -- `Get-`, `Enable-`
 and `Disable-` for `DirectoryRole`, `AzureRole` and `EntraIDGroup` -- and `Wait-OPIMDirectoryRole`
 call it as the first statement of their `process` block (of their `begin` block in
 `Enable-OPIMDirectoryRole` and `Wait-OPIMDirectoryRole`), and the three `*-OPIMAzureRole` cmdlets
 pass `-IncludeARM`. `Connect-OPIM` resolves `-TenantAlias` from `TenantMap.psd1` and passes its
-`-TenantId`, `-IncludeARM`, `-DeviceCode` and the cloud on (`-Environment`, or the cloud the alias
-stores; see **Clouds** below; `Connect-OPIM.ps1:137-189`); it is an optional
-pre-authentication shortcut, since every pillar cmdlet authenticates on first use. The pillar
-cmdlets take no `-Environment` and pass none, so they keep the session's cloud. The
+`-TenantId`, `-IncludeARM`, `-DeviceCode`, the cloud (`-Environment`, or the cloud the alias
+stores; see **Clouds** below), the access mode (always: `-Access Read` with `-ReadOnly`, else
+`-Access ReadWrite`) and the client id (`-ClientId`, else the one the alias stores, else none; see
+**Access mode and client id** below) on; it is an optional pre-authentication shortcut, since
+every pillar cmdlet authenticates on first use. The pillar cmdlets take no `-Environment`,
+`-Access` or `-ClientId` and pass none, so they keep the session's cloud, mode and client. The
 `*-OPIMConfiguration` cmdlets do not authenticate.
 
-**`Enable-OPIMMyRole` and `Disable-OPIMMyRole` sign in twice**, handing on their own `-DeviceCode`
-and cloud (the `-Environment` they were given, else the one their `-TenantAlias` stores, else none):
+**`Enable-OPIMMyRole` and `Disable-OPIMMyRole` sign in twice**, handing on their own `-DeviceCode`,
+cloud (the `-Environment` they were given, else the one their `-TenantAlias` stores, else none) and
+client id (the one their `-TenantAlias` stores, else none), and never `-ReadOnly`, so both sign-ins
+are read-write and a read-only session signs in again (ruling: running them asks to activate or
+deactivate):
 first `Connect-OPIM` for Microsoft Graph, then -- only when an Azure pillar runs (an `-All*` Azure
 switch, a hashtable alias that lists `AzureRoles`, or the plain string form of an alias) --
 `Connect-OPIM -IncludeARM` for the same tenant and cloud, and only then the pillar cmdlets
@@ -89,16 +97,16 @@ credential and the one source that sends nothing unless `AZURE_*` variables are 
 default chain, which could answer as another identity (Azure CLI, Azure PowerShell, a managed
 identity). It is tried only when every term holds, each on its own line: the system browser; a
 state that is a dictionary and a request that matches the session (`$SessionMatches`: tenant and
-cloud); no `-ClaimsChallenge`; no `-Force` (so no `-ForceRefresh`, device code or moved authority,
-each of which clears AzAuth's stored credential); the tracker `$script:_OPIMInteractiveCredential`
+cloud); no `-ClaimsChallenge`; no `-Force` (so no `-ForceRefresh`, device code, moved authority or
+changed client, each of which clears AzAuth's stored credential); the tracker `$script:_OPIMInteractiveCredential`
 names the client id and tenant the interactive request would pass (`-ceq`); and the state's
 `ObjectId` and `TokenTenantId` are GUIDs. Its token is accepted only when its own `oid` and `tid`
 claims are those two (R10: never the `TenantId` AzAuth reports); otherwise, or on a throw (scrubbed
 first, a verbose line naming only the exception type) or no token, it is discarded and the
 interactive request runs exactly once. An accepted token takes every check an interactive one takes.
 The tracker (a client id and a tenant, never a token) is cleared before every non-silent request,
-set after a system-browser request returns (Graph: the Microsoft Graph Command Line Tools client id
-and the request's tenant; Azure: no client id and the session tenant), never set in device code
+set after a system-browser request returns (Graph: the request's client id -- the Microsoft Graph
+Command Line Tools client id or an own client id -- and the request's tenant; Azure: no client id and the session tenant), never set in device code
 mode, and cleared again when a returned token is refused (`TenantMismatch`, `AccountMismatch`).
 AzAuth holds ONE interactive credential, the one the last interactive request built, so a session
 that signs in to both Microsoft Graph and Azure alternates it and still prompts for each renewal;
@@ -310,9 +318,10 @@ Microsoft.Graph.Authentication newer than 2.36.0 ("Could not load file or assemb
 called at `:629`), with these parameters (`:567-580`):
 
 - `-Resource`: the table's `GraphResource` for the session's cloud.
-- `-Scope`: the fixed scope list (below).
-- `-ClientId`: the Microsoft Graph Command Line Tools public client id (`:441`) -- no app
-  registration.
+- `-Scope`: the scope list of the session's mode and client, from `Get-OPIMGraphScopeSet` (below).
+- `-ClientId`: the effective client -- the Microsoft Graph Command Line Tools public client id (no
+  app registration, `$DefaultGraphClientId`, the one place it is named), or an own client id (see
+  **Access mode and client id** below).
 - `-TimeoutSeconds 900`: AzAuth's own default, 120 seconds, is less than a device code lives.
 - `-Tenant`: the effective tenant, left out for `organizations`, so that AzAuth signs in the
   account's home tenant.
@@ -338,7 +347,8 @@ be loaded and that it needs PowerShell 7.4 or later. A result without a token is
 process, in a static field keyed on neither the tenant nor the authority, shared by both sign-ins
 and by any `Get-AzToken` a user runs, and `-Force` is the only way to make it build a new one. A
 token request, Graph or ARM, passes `-Force` for any of three reasons, each its own term (`:580`,
-`:844`):
+`:844`), and the Graph request for a fourth, a changed client (see **Access mode and client id**
+below):
 
 1. `-ForceRefresh`: the token-rejected retry of the Graph transport and the ARM transport's
    refresh after a 401.
@@ -442,19 +452,111 @@ the system browser. `Connect-OPIM`, `Enable-OPIMMyRole` and `Disable-OPIMMyRole`
   `Initialize-OPIMAuth.Tests.ps1` pin the re-emission for both sign-ins, the renewal, the
   token-rejected retry and the step-up included; it has not been measured live in this module yet.
 
-**The Graph scope list is fixed -- do not change it.** One prompt covers every PIM surface
-(`Initialize-OPIMAuth.ps1:443-450`, passed to AzAuth as `-Scope`), in every cloud (Microsoft Learn
-lists the short names such as
-`User.Read` as valid in a national cloud):
+**The Graph scope lists live only in `Get-OPIMGraphScopeSet`; a new or wider scope is the
+maintainer's decision.** `Initialize-OPIMAuth` reads the list for the session's mode and client
+(`Get-OPIMGraphScopeSet -Access <mode> -OwnClient:<own client>`) and passes it to AzAuth as
+`-Scope`; spell a scope list nowhere else. One prompt covers every PIM surface, in every cloud
+(Microsoft Learn lists the short names such as `User.Read` as valid in a national cloud). As the
+function returns them:
 
 ```text
-RoleEligibilitySchedule.ReadWrite.Directory
-RoleAssignmentSchedule.ReadWrite.Directory
-PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup
-PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup
+-Access ReadWrite (the built-in client)        -Access ReadWrite -OwnClient
+RoleEligibilitySchedule.ReadWrite.Directory    RoleEligibilitySchedule.Read.Directory
+RoleAssignmentSchedule.ReadWrite.Directory     RoleAssignmentSchedule.ReadWrite.Directory
+PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup  PrivilegedEligibilitySchedule.Read.AzureADGroup
+PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup   PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup
+AdministrativeUnit.Read.All                    AdministrativeUnit.Read.All
+User.Read                                      User.Read
+
+-Access Read (with or without -OwnClient)
+RoleEligibilitySchedule.Read.Directory
+RoleAssignmentSchedule.Read.Directory
+PrivilegedEligibilitySchedule.Read.AzureADGroup
+PrivilegedAssignmentSchedule.Read.AzureADGroup
 AdministrativeUnit.Read.All
 User.Read
 ```
+
+- **The built-in client's read and write list is the one the module has always asked for**, the
+  eligibility scopes at `ReadWrite` included, so a tenant whose administrator consented exactly
+  that list to Microsoft Graph Command Line Tools sees no new prompt after an upgrade. Whether a
+  consent to the `ReadWrite` eligibility scopes also covers a request for the `.Read` names is not
+  measured, so the narrower list applies only to an own client id, which an administrator consents
+  fresh.
+- **The own client's read and write list is the narrower one.** The module never writes an
+  eligibility, so the eligibility schedules are `.Read`; the activation and deactivation requests
+  are written to the assignment schedules, so those are `ReadWrite`.
+  `PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup` also covers the one group read that needs
+  it, the GET of `assignmentScheduleRequests` that `Enable-OPIMEntraIDGroup` makes after its own
+  POST, which sits in a write flow only.
+- **The read list narrows what is asked for at the first consent, never the token.** Microsoft Entra
+  ID can return scopes consented earlier, so a read-only token can carry write scopes; the access
+  gate in the transports is the guarantee (see **Access mode and client id**).
+- **Every PIM scope needs admin consent, the read ones included** (Microsoft Learn), so
+  `Connect-OPIM -ReadOnly` with the built-in client can still meet "Approval required"; an own app
+  registration that an administrator consents once removes it. Not yet measured live.
+- `tests/QA/module.tests.ps1` reads the built-in read and write list from the function in the build
+  under test, and `Get-OPIMGraphScopeSet.Tests.ps1` pins the three lists.
+
+**Access mode and client id.** `Initialize-OPIMAuth` takes `-Access Read|ReadWrite` and
+`-ClientId`; only `Connect-OPIM` passes `-Access`, and `Connect-OPIM`, `Enable-OPIMMyRole` and
+`Disable-OPIMMyRole` pass `-ClientId`.
+
+- **Both follow the tenant, as the cloud does.** The effective mode is the one asked for; else the
+  session's when the request names the session's tenant or none (`$SessionTenantMatches`); else
+  `ReadWrite`. The effective client is the one asked for (validated as a GUID and kept in its
+  lower-case `D` form, so every comparison is one of equal strings); else the session's on the same
+  terms; else the built-in Microsoft Graph Command Line Tools client. So a cmdlet's own first
+  sign-in is read-write with the built-in client, and a cmdlet on a session connected with
+  `-ReadOnly`, or with an own client id, keeps that mode and that client. An alias without a stored
+  `ClientId` passes none, so on the same tenant it reuses the session's client (an own client from
+  an earlier `Connect-OPIM -ClientId` included); every NEW session -- a first sign-in, another
+  tenant, a sign-in after `Disconnect-OPIM` -- without a stored or given client id uses the
+  built-in client.
+- **Both join the cache check.** The cached return needs the state's `Access` equal (`-ceq`) to the
+  effective mode and its `ClientId` equal to the effective client, so another mode or another
+  client than the cached session's signs in again, and a state written without either key (an
+  earlier build in the same process) never answers from the cache. The new state records both.
+- **A change of client is forced and never silent.** `$ClientChanged` -- the state records a client
+  and it is not the effective one -- sets `-Force` on the Graph token request as its own term (R8),
+  so no AzAuth credential built for one client answers for another, and since the silent renewal
+  needs no `-Force` (and its tracker names the client) a changed client never renews silently. The
+  ARM token request names no client id and asks for the same token whatever the mode.
+- **An own client id needs a tenant.** A customer's app registration is normally single-tenant and
+  Entra refuses it at `organizations` (AADSTS50194) only after the browser or the device code. So an
+  effective client other than the built-in one with an effective tenant of `organizations` is
+  refused before the cached return and every token request, as a terminating `InvalidArgument` with
+  no error id, as is a `-ClientId` that is not a GUID; the caller stays latched like every refusal
+  in the function. `Connect-OPIM` checks that its `-ClientId` is a GUID itself, before the tenant
+  map is read, and writes that refusal non-terminating.
+- **The stored client id (A12's model).** `Get-OPIMTenantMapClientId` is the single interpreter of a
+  tenant map entry's `ClientId` for a sign-in, modelled on `Get-OPIMTenantMapEnvironment`: `$null`
+  for the old string form, `$null`, a table without the key or a blank value; the GUID in its
+  lower-case `D` form; any other value a terminating `InvalidArgument` with the alias as its target
+  and no error id, whose message names the alias, the file and the value, says nothing was signed
+  in and suggests the `Set-OPIMConfiguration -ClientId` command (alias quoted as for the cloud).
+  `Connect-OPIM` calls it for a `-TenantAlias` only when `-ClientId` was not given;
+  `Enable-OPIMMyRole` and `Disable-OPIMMyRole` always call it for a `-TenantAlias`; each in the
+  same `try` as the cloud interpreter, whose catch scrubs first and writes the record
+  non-terminating, before anything is signed in or listed.
+- **The access gate.** Both transports refuse a write on a session that is not read and write:
+  before every send, `Test-OPIMWriteRequest` (the single owner of what a write is: every method but
+  `GET`, in any letter case, fails closed -- `POST`, `PUT`, `PATCH`, `DELETE`, an unknown or empty
+  method; the module sends no read as a `POST`, so there is no list of read actions, and a read POST
+  would join here, never at a call site) is asked, and a write is refused unless
+  `$script:_OPIMAuthState.Access -ceq 'ReadWrite'` -- a read-only sign-in, a state without
+  `Access` and no state at all are all refused. The refusal is the terminating `ReadOnlySession`
+  (`New-OPIMReadOnlySessionError -Method`, category `PermissionDenied`, the method as its target;
+  its message names only the method and says to run `Connect-OPIM`), thrown and followed by a
+  `return`, so nothing is sent. `Invoke-OPIMGraphRequest` asks straight after the session and latch
+  gates, outside the `try` that sends, before the first attempt (each throttled retry included), the
+  claims retry and the token-rejected retry -- a sign-in during a retry that leaves the session
+  read-only stops the retry of a write. `Invoke-OPIMArmRequest` reads the latch first (so a refused
+  sign-in is still `SignInRefused`) and asks before the ARM gate's read of the token claims, the
+  token check and the host check, so a refused write reads no token; before every send, the 401
+  retry and every page included. No call site is exempted. A pillar cmdlet's existing catch scrubs
+  first and writes the record as itself and goes on with the next item. `-WhatIf` sends nothing and
+  is not refused, since the gate stands past `ShouldProcess`.
 
 **Azure is signed in separately, through AzAuth too.** The Microsoft Graph Command Line Tools app is
 not authorised for Azure Resource Manager, so `-IncludeARM` acquires an ARM token with a second
@@ -498,7 +600,10 @@ configuration (WAM, the login experience) and no subscription prompt take part: 
 names its scope in its path, and the module sends it itself (see the ARM transport below).
 
 **State.** `$script:_OPIMAuthState` holds `TenantId`, `TokenTenantId`, `Environment`, `Account`,
-`ObjectId`, `GraphTokenExpiry`, `ClaimsSatisfied`, `DeviceCode`, `GraphSessionFingerprint`, and for
+`ObjectId`, `GraphTokenExpiry`, `ClaimsSatisfied`, `DeviceCode`, `Access` (`Read` or `ReadWrite`,
+read by the cache check and the transports' access gate), `ClientId` (the client the Graph token
+was issued to, the built-in one when none was asked for; never a secret),
+`GraphSessionFingerprint`, and for
 Azure `ArmToken`, `ArmTokenExpiry`, `ArmTokenTenantId`, `ArmTokenObjectId` and `ArmResourceUrl`
 (`Initialize-OPIMAuth.ps1:790-805`, filled at `:952-956`) -- no Graph token, and the ARM token only
 as a SecureString (A6) -- except that before the first Graph sign-in it holds `DeviceCode` alone,
@@ -542,8 +647,9 @@ the process.
 **`Invoke-OPIMGraphRequest` owns the Graph transport.** Every request goes through its nested
 `Invoke-OPIMGraphSingle` (`Invoke-OPIMGraphRequest.ps1:436-663`), which calls
 `Invoke-MgGraphRequest` with `-Verbose:$false -ErrorAction Stop` (`:438-443`). Before the first
-attempt, each throttled retry and each other retry it runs the session gate and then the latch gate,
-outside the `try` that sends, and throws `GraphSessionChanged` or `SignInRefused` without sending
+attempt, each throttled retry and each other retry it runs the session gate, the latch gate and
+the access gate (see **Access mode and client id**), outside the `try` that sends, and throws
+`GraphSessionChanged`, `SignInRefused` or `ReadOnlySession` without sending
 (`:482-497`, `:595-606`, `:638-648`); the `return` after each throw keeps a caller under
 `-ErrorAction SilentlyContinue` from sending anyway. For the same reason each retry's catch sets a
 flag (`$ClaimsRetryFailed`, `$RefreshRetryFailed`) before its throw, read straight after the `try`
@@ -636,8 +742,10 @@ transport sends it with `Invoke-WebRequest`, `-Authentication Bearer`, `-Token` 
 to `Invoke-WebRequest` as it is, so the module never makes the token plaintext,
 `-Authentication Bearer` refuses a uri that is not https, and the header is not replayed on a
 redirect. Every send is made by the nested `Invoke-OPIMArmSingle`, which before each one -- the
-first attempt, each throttled retry, the retry after a 401 and every page -- runs three checks
-outside the `try` that sends (`:160-206`): the ARM gate (above); a token check,
+first attempt, each throttled retry, the retry after a 401 and every page -- runs its checks
+outside the `try` that sends: the latch read and the access gate (see **Access mode and client
+id**), so a write on a read-only session is `ReadOnlySession` before any token is read; the ARM
+gate (above); a token check,
 `ArmTokenAcquisitionFailed` when the state holds no `TokenTenantId` or no non-empty `ArmToken`; and
 a host check, which refuses a uri built from the host and the path that is not an absolute https
 uri on the session's ARM host (`ArmResourceUrl`, else the table's `ArmHost` for the state's cloud,

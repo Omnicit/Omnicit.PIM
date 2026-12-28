@@ -38,6 +38,19 @@ reference was measured when the text was written and can drift; re-measure befor
   `Initialize-OPIMAuth` only. `ArmTokenAcquisitionFailed` is built in
   `Invoke-OPIMArmRequest` only, and `ArmTransportError` there and in `Convert-OPIMArmHttpException`
   only.
+- **The access gate has one owner for each half.** `Test-OPIMWriteRequest` decides what a write is
+  (every method but `GET`; it fails closed), and `New-OPIMReadOnlySessionError -Method` builds
+  `ReadOnlySession` (category `PermissionDenied`, the upper-cased method as its target, `unknown`
+  for an empty one); its message names only the method -- never a token, a body, an address or a
+  query string -- and says to run `Connect-OPIM` to sign in with write permissions. Only the two
+  transports raise it, terminating and followed by a `return`, for a write on a session whose
+  `Access` is not exactly `ReadWrite` (see **Access mode and client id** under **Authentication
+  Architecture**); build the record nowhere else. It reaches a pillar cmdlet as a record the
+  transport threw, which the existing catch scrubs first and writes as itself
+  (`ReadOnlySession,Enable-OPIMDirectoryRole`), going on with the next item. The two refusals of a
+  client id -- one that is not a GUID, and an own client id with no tenant -- are `InvalidArgument`
+  records with no error id, as the module's other validation errors; `Get-OPIMTenantMapClientId`
+  raises the stored form's.
 - **Name errors have one owner.** `New-OPIMScheduleNameError` builds `AmbiguousName` (category
   `InvalidArgument`) and `EligibleRoleNotFound` and `ActiveRoleNotFound` (`ObjectNotFound`), with
   their messages; build those records nowhere else. `AmbiguousName` lists every candidate in its old

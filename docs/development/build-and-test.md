@@ -83,7 +83,7 @@ listing, and delete the directory outright if a genuinely clean resolve is neede
 | Module | Version | Used for |
 |---|---|---|
 | `Microsoft.Graph.Authentication` | 2.36.0 | `Connect-MgGraph -AccessToken`, `Invoke-MgGraphRequest` (inside the wrapper), `Get-MgContext` (the session fingerprint) and `Disconnect-MgGraph`; the module reaches into none of its assemblies |
-| `AzAuth` | 2.11.0 | `Get-AzToken`, BOTH sign-ins in `Initialize-OPIMAuth` -- Microsoft Graph (with the Microsoft Graph Command Line Tools client id and the six scopes) and Azure Resource Manager -- with `-Interactive`, or `-DeviceCode` in device code mode (see **Authentication Architecture**) |
+| `AzAuth` | 2.11.0 | `Get-AzToken`, BOTH sign-ins in `Initialize-OPIMAuth` -- Microsoft Graph (with the Microsoft Graph Command Line Tools client id or an own client id, and the scope list of `Get-OPIMGraphScopeSet`) and Azure Resource Manager -- with `-Interactive`, or `-DeviceCode` in device code mode (see **Authentication Architecture**) |
 
 The manifest declares both as `RequiredModules` (`source/Omnicit.PIM.psd1:54-57`), where a
 `ModuleVersion` is a FLOOR, never an exact pin. `RequiredModules.psd1` (`:38-39`) pins the same two

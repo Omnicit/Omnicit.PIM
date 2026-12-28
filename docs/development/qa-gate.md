@@ -49,7 +49,8 @@ reference was measured when the text was written and can drift; re-measure befor
   runs once with `-DeviceCode` and once without, and each case asserts exactly the modules loaded
   (the version asked for, AzAuth at its pin, the build under test), exactly two `Get-AzToken` calls,
   each for `https://graph.microsoft.com/` as the Microsoft Graph Command Line Tools client with the
-  requested tenant and the six scopes in order -- the device code one with `-Force` and without
+  requested tenant and the six scopes of the built-in client's read and write list in order, read
+  from `Get-OPIMGraphScopeSet` in the build under test -- the device code one with `-Force` and without
   `-Interactive`, the browser one with `-Interactive` and without `-Force` -- the ids
   `DeviceCodeAuthFailed` and `InteractiveAuthFailed` around the sentinel, and no transport call. The
   published 0.7.0 fails it beside 2.41.1, in either order: no `Get-AzToken` call, and the
