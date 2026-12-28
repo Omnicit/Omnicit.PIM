@@ -5,16 +5,19 @@ function Set-OPIMConfiguration {
     Update an existing tenant alias entry in the TenantMap configuration file.
     .DESCRIPTION
     Updates an existing entry in the TenantMap.psd1 file managed by Install-OPIMConfiguration.
-    Use this cmdlet to change the TenantId or the cloud (-Environment) for an alias or to replace
-    the stored role/group activation lists by piping new objects from Get-OPIMDirectoryRole,
-    Get-OPIMEntraIDGroup, or Get-OPIMAzureRole.
+    Use this cmdlet to change the TenantId, the cloud (-Environment) or the client id of your own
+    app registration (-ClientId) for an alias or to replace the stored role/group activation lists
+    by piping new objects from Get-OPIMDirectoryRole, Get-OPIMEntraIDGroup, or Get-OPIMAzureRole.
 
     Categories not supplied via pipeline retain their existing stored values, and so does the
     stored cloud when -Environment is omitted, a cloud Omnicit.PIM does not know included, except
     a stored Global, which means the same as none and is dropped: Set changes no cloud it is not
     asked to. -Environment Global removes the stored cloud, since the global cloud is the default
-    and is not written. To remove a stored list for a category, use Remove-OPIMConfiguration
-    followed by Install-OPIMConfiguration, or edit the TenantMap.psd1 file directly.
+    and is not written. The stored client id (-ClientId) is kept as written when -ClientId is
+    omitted, a value that is not a GUID included; -ClientId '' removes it, so the alias signs in
+    with the default client again. To remove a stored list for a category, use
+    Remove-OPIMConfiguration followed by Install-OPIMConfiguration, or edit the TenantMap.psd1 file
+    directly.
 
     An alias in the old string form ('alias' = 'tenant id') is rewritten in the table form, with
     its tenant kept. From then on pim and unpim act only on the categories it lists, no longer on
@@ -42,6 +45,14 @@ function Set-OPIMConfiguration {
     Set-OPIMConfiguration -TenantAlias contoso -Environment USGov
     Store the US Government (GCC High) cloud for the 'contoso' alias, keeping its tenant and its
     role and group lists. Connect-OPIM, pim and unpim then sign in to that cloud for 'contoso'.
+    .EXAMPLE
+    Set-OPIMConfiguration -TenantAlias contoso -ClientId '11111111-2222-3333-4444-555555555555'
+    Store the application (client) id of your own app registration for the 'contoso' alias, keeping
+    everything else it stores. Connect-OPIM, pim and unpim then sign in to Microsoft Graph with that
+    app for 'contoso'.
+    .EXAMPLE
+    Set-OPIMConfiguration -TenantAlias contoso -ClientId ''
+    Remove the stored client id, so that 'contoso' signs in with the default client again.
     .PARAMETER TenantAlias
     Short alias for the tenant to update. Must already exist in the TenantMap file.
     .PARAMETER TenantId
@@ -72,6 +83,13 @@ function Set-OPIMConfiguration {
     tenant and is 'Global'. The cloud is written to the file only when it is not 'Global', so
     -Environment Global removes the stored cloud. When omitted, the stored cloud is kept as it is
     written, except a stored Global, which means the same as none and is dropped.
+    .PARAMETER ClientId
+    The application (client) id of the app registration the alias signs in to Microsoft Graph with,
+    as a GUID in any of its forms and letter cases; it is stored in its lower-case form
+    (00000000-0000-0000-0000-000000000000) and replaces the stored one. -ClientId '' (or only white
+    space) removes the stored client id, so the alias signs in with the default client. When
+    omitted, the stored client id is kept as it is written. A value that is not a GUID writes an
+    error and writes nothing to the file.
     #>
     [Alias('Set-PIMConfig')]
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
@@ -90,7 +108,10 @@ function Set-OPIMConfiguration {
         $InputObject,
 
         [ValidateSet('Global', 'USGov', 'USGovDoD', 'China')]
-        [string]$Environment
+        [string]$Environment,
+
+        [AllowEmptyString()]
+        [string]$ClientId
     )
 
     begin {
@@ -148,6 +169,30 @@ function Set-OPIMConfiguration {
         if ($SeenKeys[$Pillar].Add($SeenKey)) { $StoredKeys[$Pillar].Add($Key) }
     }
     end {
+        # -- Validate -ClientId before anything is read or written --------------
+        # A GUID replaces the stored client id in the lower-case 'D' form, the form the sign-in compares
+        # client ids in; an empty one (or white space) removes it; one that is not a GUID is refused
+        # here and nothing is written.
+        $ClientIdGiven = $PSBoundParameters.ContainsKey('ClientId')
+        $GivenClientId = $null
+        if ($ClientIdGiven -and -not [string]::IsNullOrWhiteSpace($ClientId)) {
+            $ParsedClientId = [guid]::Empty
+            if (-not [guid]::TryParse($ClientId, [ref]$ParsedClientId)) {
+                $Message = "-ClientId '$ClientId' is not a GUID, so nothing was written. " +
+                    "Give the application (client) id of the app registration, for example -ClientId '00000000-0000-0000-0000-000000000000'."
+                $Err = [System.Management.Automation.ErrorRecord]::new(
+                    [System.ArgumentException]::new($Message),
+                    $null,
+                    [System.Management.Automation.ErrorCategory]::InvalidArgument,
+                    $ClientId
+                )
+                $Err.ErrorDetails = [System.Management.Automation.ErrorDetails]::new($Message)
+                $PSCmdlet.WriteError($Err)
+                return
+            }
+            $GivenClientId = $ParsedClientId.ToString('D')
+        }
+
         if (-not (Test-Path $TenantMapPath)) {
             $Err = [System.Management.Automation.ErrorRecord]::new(
                 [System.IO.FileNotFoundException]::new("TenantMap file not found at '$TenantMapPath'. Run Install-OPIMConfiguration to create it."),
@@ -197,8 +242,20 @@ function Set-OPIMConfiguration {
             $null
         }
 
+        # -ClientId sets the client id, -ClientId '' removes it, and without -ClientId the stored one
+        # stays as written -- one that is not a GUID too, which the sign-in commands refuse -- except
+        # white space, which means the same as none and is dropped.
+        $ResolvedClientId = if ($ClientIdGiven) {
+            $GivenClientId
+        } elseif (-not [string]::IsNullOrWhiteSpace([string]$ExistingEntry.ClientId)) {
+            [string]$ExistingEntry.ClientId
+        } else {
+            $null
+        }
+
         $Entry = [ordered]@{ TenantId = $ResolvedTenantId }
         if ($ResolvedEnvironment -and $ResolvedEnvironment -ne 'Global') { $Entry.Environment = $ResolvedEnvironment }
+        if ($ResolvedClientId) { $Entry.ClientId = $ResolvedClientId }
         if ($ResolvedDirRoles)  { $Entry.DirectoryRoles = $ResolvedDirRoles  }
         if ($ResolvedGroups)    { $Entry.EntraIDGroups  = $ResolvedGroups    }
         if ($ResolvedAzureRole) { $Entry.AzureRoles     = $ResolvedAzureRole }
@@ -219,9 +276,11 @@ function Set-OPIMConfiguration {
 
         $MapData[$TenantAlias] = $Entry
 
-        # The confirmation names the cloud the alias will store, Global when it stores none.
+        # The confirmation names the cloud the alias will store, Global when it stores none, and the
+        # client id when it stores one.
         $CloudName = if ($ResolvedEnvironment -and $ResolvedEnvironment -ne 'Global') { $ResolvedEnvironment } else { 'Global' }
-        if ($PSCmdlet.ShouldProcess($TenantMapPath, "Update alias '$TenantAlias' -> tenant '$TenantDisplayName' ($ResolvedTenantId) in cloud '$CloudName'")) {
+        $ClientIdText = if ($ResolvedClientId) { " with client id '$ResolvedClientId'" } else { '' }
+        if ($PSCmdlet.ShouldProcess($TenantMapPath, "Update alias '$TenantAlias' -> tenant '$TenantDisplayName' ($ResolvedTenantId) in cloud '$CloudName'$ClientIdText")) {
             Export-OPIMTenantMap -MapData $MapData -Path $TenantMapPath
             Write-Information "Updated tenant alias '$TenantAlias' in $TenantMapPath"
         }

@@ -726,10 +726,159 @@ Describe 'Set-OPIMConfiguration' {
             Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 0 -Scope It
         }
 
-        It 'keeps -Environment the last parameter, after -InputObject, so no position moves' {
+        It 'keeps -Environment after -InputObject and before -ClientId, so no position moves' {
             $Names = @((Get-Command Set-OPIMConfiguration).ScriptBlock.Ast.Body.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
-            $Names[-1] | Should -BeExactly 'Environment'
-            $Names[-2] | Should -BeExactly 'InputObject'
+            $Names[-1] | Should -BeExactly 'ClientId'
+            $Names[-2] | Should -BeExactly 'Environment'
+            $Names[-3] | Should -BeExactly 'InputObject'
+        }
+    }
+
+    Context 'When the client id of an alias is set' {
+        # -ClientId sets the client id, -ClientId '' removes it, and without -ClientId whatever is stored
+        # stays as written. Set writes the whole map, so each It reads the written text back as data.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            Mock -ModuleName Omnicit.PIM Test-Path { return $true }
+            Mock -ModuleName Omnicit.PIM Import-PowerShellDataFile {
+                return @{
+                    plain    = @{ TenantId = '00000000-0000-0000-0000-000000000001' }
+                    own      = @{
+                        TenantId       = '00000000-0000-0000-0000-000000000002'
+                        Environment    = 'USGov'
+                        ClientId       = '11111111-2222-3333-4444-555555555555'
+                        DirectoryRoles = @('kept-role-def-001|/')
+                    }
+                    upper    = @{ TenantId = '00000000-0000-0000-0000-000000000003'; ClientId = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE' }
+                    broken   = @{ TenantId = '00000000-0000-0000-0000-000000000003'; ClientId = 'not-a-guid' }
+                    blank    = @{ TenantId = '00000000-0000-0000-0000-000000000003'; ClientId = '  ' }
+                    oldstyle = '00000000-0000-0000-0000-000000000001'
+                }
+            }
+            Mock -ModuleName Omnicit.PIM Set-Content { $script:writtenContent = $Value }
+
+            function Get-WrittenMap {
+                $Path = Join-Path $TestDrive 'written-client-map.psd1'
+                [System.IO.File]::WriteAllText($Path, [string]$script:writtenContent)
+                Import-PowerShellDataFile -LiteralPath $Path
+            }
+        }
+        BeforeEach {
+            $script:writtenContent = $null
+        }
+
+        It 'replaces the stored client id' {
+            Set-OPIMConfiguration -TenantAlias 'own' -ClientId '99999999-8888-7777-6666-555555555555' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 1 -Exactly -Scope It
+            $Map = Get-WrittenMap
+            $Map.own.ClientId | Should -BeExactly '99999999-8888-7777-6666-555555555555'
+            $Map.own.Environment | Should -BeExactly 'USGov'
+            $Map.own.TenantId | Should -BeExactly '00000000-0000-0000-0000-000000000002'
+            $Map.own.DirectoryRoles | Should -BeExactly 'kept-role-def-001|/'
+        }
+
+        It 'stores a client id for an alias that has none, in its lower-case D form' {
+            Set-OPIMConfiguration -TenantAlias 'plain' -ClientId '{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            (Get-WrittenMap).plain.ClientId | Should -BeExactly 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+            $script:writtenContent | Should -Match "'plain' = @\{\r?\n\s+TenantId\s+=\s+'00000000-0000-0000-0000-000000000001'\r?\n\s+ClientId\s+=\s+'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+        }
+
+        It 'writes the string form in the table form with the client id given' {
+            Set-OPIMConfiguration -TenantAlias 'oldstyle' -ClientId '11111111-2222-3333-4444-555555555555' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            $Map = Get-WrittenMap
+            $Map.oldstyle.TenantId | Should -BeExactly '00000000-0000-0000-0000-000000000001'
+            $Map.oldstyle.ClientId | Should -BeExactly '11111111-2222-3333-4444-555555555555'
+        }
+
+        It 'removes with an empty -ClientId' {
+            Set-OPIMConfiguration -TenantAlias 'own' -ClientId '' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 1 -Exactly -Scope It
+            $Map = Get-WrittenMap
+            $Map.own.ContainsKey('ClientId') | Should -BeFalse
+            $Map.own.Environment | Should -BeExactly 'USGov'
+            $Map.own.TenantId | Should -BeExactly '00000000-0000-0000-0000-000000000002'
+        }
+
+        It 'removes a stored client id that is not a GUID with an empty -ClientId' {
+            Set-OPIMConfiguration -TenantAlias 'broken' -ClientId '' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            (Get-WrittenMap).broken.ContainsKey('ClientId') | Should -BeFalse
+        }
+
+        It 'keeps when omitted' {
+            Set-OPIMConfiguration -TenantAlias 'own' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            (Get-WrittenMap).own.ClientId | Should -BeExactly '11111111-2222-3333-4444-555555555555'
+        }
+
+        It 'keeps the stored client id as written when omitted, also in another letter case and when not a GUID' {
+            # The sign-in commands are the ones that read and refuse a stored client id.
+            Set-OPIMConfiguration -TenantAlias 'upper' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            (Get-WrittenMap).upper.ClientId | Should -BeExactly 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE'
+            $script:writtenContent = $null
+            Set-OPIMConfiguration -TenantAlias 'broken' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            (Get-WrittenMap).broken.ClientId | Should -BeExactly 'not-a-guid'
+        }
+
+        It 'keeps the stored client id when the cloud, the tenant or the roles change' {
+            $Role = [PSCustomObject]@{ id = 'elig-001'; roleDefinitionId = 'new-role-def-001'; directoryScopeId = '/' }
+            $Role.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryEligibilitySchedule')
+            $Role | Set-OPIMConfiguration -TenantAlias 'own' -Environment Global -TenantId '00000000-0000-0000-0000-000000000099' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            $Map = Get-WrittenMap
+            $Map.own.ClientId | Should -BeExactly '11111111-2222-3333-4444-555555555555'
+            $Map.own.ContainsKey('Environment') | Should -BeFalse
+            $Map.own.DirectoryRoles | Should -BeExactly 'new-role-def-001|/'
+        }
+
+        It 'writes no ClientId for a stored white space or an alias that stores none' {
+            Set-OPIMConfiguration -TenantAlias 'blank' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            (Get-WrittenMap).blank.ContainsKey('ClientId') | Should -BeFalse
+            $script:writtenContent = $null
+            Set-OPIMConfiguration -TenantAlias 'plain' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            (Get-WrittenMap).plain.ContainsKey('ClientId') | Should -BeFalse
+        }
+
+        It 'leaves the client ids of the other aliases as they are' {
+            Set-OPIMConfiguration -TenantAlias 'plain' -ClientId '99999999-8888-7777-6666-555555555555' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            $Map = Get-WrittenMap
+            $Map.own.ClientId | Should -BeExactly '11111111-2222-3333-4444-555555555555'
+            $Map.upper.ClientId | Should -BeExactly 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE'
+            $Map.broken.ClientId | Should -BeExactly 'not-a-guid'
+        }
+
+        It 'refuses a non-GUID' {
+            Set-OPIMConfiguration -TenantAlias 'own' -ClientId 'abc' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 1
+            $Errs[0].CategoryInfo.Category | Should -Be 'InvalidArgument'
+            $Errs[0].TargetObject | Should -BeExactly 'abc'
+            $Errs[0].FullyQualifiedErrorId | Should -BeExactly 'Set-OPIMConfiguration'
+            $Errs[0].Exception.Message | Should -BeExactly ("-ClientId 'abc' is not a GUID, so nothing was written. " +
+                "Give the application (client) id of the app registration, for example -ClientId '00000000-0000-0000-0000-000000000000'.")
+            Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 0 -Scope It
+        }
+
+        It 'refuses a value two digits short of a GUID' {
+            Set-OPIMConfiguration -TenantAlias 'own' -ClientId '11111111-2222-3333-4444-5555555555' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 1
+            Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 0 -Scope It
+        }
+
+        It 'names the client id the alias will store in the confirmation' {
+            $Text = Get-WhatIfText { Set-OPIMConfiguration -TenantAlias 'plain' -ClientId '11111111-2222-3333-4444-555555555555' -TenantMapPath 'TestDrive:\TenantMap.psd1' -WhatIf }
+            $Line = 'What if: Performing the operation "' +
+                "Update alias 'plain' -> tenant 'Mock Tenant' (00000000-0000-0000-0000-000000000001) in cloud 'Global' with client id '11111111-2222-3333-4444-555555555555'" +
+                '" on target "TestDrive:\TenantMap.psd1".'
+            $Text | Should -MatchExactly ([regex]::Escape($Line))
+            $Text = Get-WhatIfText { Set-OPIMConfiguration -TenantAlias 'own' -TenantMapPath 'TestDrive:\TenantMap.psd1' -WhatIf }
+            $Text | Should -MatchExactly ([regex]::Escape("Update alias 'own' -> tenant 'N/A' (00000000-0000-0000-0000-000000000002) in cloud 'USGov' with client id '11111111-2222-3333-4444-555555555555'" + '"'))
+            Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 0 -Scope It
+        }
+
+        It 'names no client id in the confirmation when the alias will store none' {
+            $Text = Get-WhatIfText { Set-OPIMConfiguration -TenantAlias 'own' -ClientId '' -TenantMapPath 'TestDrive:\TenantMap.psd1' -WhatIf }
+            $Text | Should -MatchExactly ([regex]::Escape("Update alias 'own' -> tenant 'N/A' (00000000-0000-0000-0000-000000000002) in cloud 'USGov'" + '"'))
         }
     }
 
