@@ -25,6 +25,33 @@ BeforeAll {
         'User.Read'
     )
 
+    # The read and write list an own client id (-ClientId) asks for: eligibilities are only listed, so
+    # their scopes are .Read, and the assignments stay .ReadWrite. Literals here, not read from
+    # Get-OPIMGraphScopeSet, so they guard that list independently.
+    $OwnClientGraphScopeList = @(
+        'RoleEligibilitySchedule.Read.Directory'
+        'RoleAssignmentSchedule.ReadWrite.Directory'
+        'PrivilegedEligibilitySchedule.Read.AzureADGroup'
+        'PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup'
+        'AdministrativeUnit.Read.All'
+        'User.Read'
+    )
+
+    # The read list of -Access Read, for the built-in client and an own client alike.
+    $ReadGraphScopeList = @(
+        'RoleEligibilitySchedule.Read.Directory'
+        'RoleAssignmentSchedule.Read.Directory'
+        'PrivilegedEligibilitySchedule.Read.AzureADGroup'
+        'PrivilegedAssignmentSchedule.Read.AzureADGroup'
+        'AdministrativeUnit.Read.All'
+        'User.Read'
+    )
+
+    # An app registration's own client id, and another. Digit-repeat placeholders: neither is a
+    # version-4 id.
+    $OwnClientId = '44444444-4444-4444-4444-444444444444'
+    $OtherClientId = '55555555-5555-5555-5555-555555555555'
+
     # An auth state as Initialize-OPIMAuth writes it after a Graph sign-in, in device code mode, so a
     # new sign-in from it asks AzAuth for a device code (A16: Get-AzToken signs in to Microsoft Graph).
     # Account is the Identity AzAuth returned; the state records no MSAL authority (R14).
@@ -43,6 +70,8 @@ BeforeAll {
             GraphTokenExpiry = if ($Expired) { [DateTime]::UtcNow.AddMinutes(-1) } else { [DateTime]::UtcNow.AddHours(1) }
             ClaimsSatisfied  = $false
             DeviceCode       = $true
+            Access           = 'ReadWrite'
+            ClientId         = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
         }
     }
 
@@ -228,6 +257,8 @@ BeforeAll {
                 Silent               = $IsSilent
                 Resource             = [string]$Resource
                 Tenant               = [string]$Tenant
+                ClientId             = [string]$ClientId
+                Scope                = @($Scope)
                 CredentialPrecedence = @($CredentialPrecedence)
                 Keys                 = @($PesterBoundParameters.Keys)
                 Authority            = $Seen
@@ -379,6 +410,8 @@ Describe 'Initialize-OPIMAuth' {
                     Account          = $null
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ClaimsSatisfied  = $true
+                    Access           = 'ReadWrite'
+                    ClientId         = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
                 }
                 Mock Get-AzToken {}
                 Mock Connect-MgGraph {}
@@ -654,7 +687,8 @@ Describe 'Initialize-OPIMAuth' {
             # R14: the MSAL application is gone, and the authority key it was built for with it; the
             # exact key list below holds that.
             $Expected = @('TenantId', 'TokenTenantId', 'Environment', 'Account', 'ObjectId', 'GraphTokenExpiry', 'ClaimsSatisfied',
-                'DeviceCode', 'GraphSessionFingerprint', 'ArmToken', 'ArmTokenExpiry', 'ArmTokenTenantId', 'ArmTokenObjectId', 'ArmResourceUrl')
+                'DeviceCode', 'Access', 'ClientId', 'GraphSessionFingerprint', 'ArmToken', 'ArmTokenExpiry', 'ArmTokenTenantId',
+                'ArmTokenObjectId', 'ArmResourceUrl')
             (@($After.Keys) | Sort-Object) | Should -Be ($Expected | Sort-Object)
         }
 
@@ -944,6 +978,8 @@ Describe 'Initialize-OPIMAuth' {
                         Account          = 'user@contoso.com'
                         GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                         ClaimsSatisfied  = $false
+                        Access           = 'ReadWrite'
+                        ClientId         = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
                     }
                     try { Initialize-OPIMAuth -IncludeARM } catch { $PSItem }
                 }
@@ -2011,6 +2047,8 @@ Describe 'Initialize-OPIMAuth' {
                     Account          = 'user@contoso.com'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ClaimsSatisfied  = $false
+                    Access           = 'ReadWrite'
+                    ClientId         = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
                 }
                 Mock Get-AzToken {}
                 Mock Connect-MgGraph {}
@@ -5261,6 +5299,315 @@ Describe 'Initialize-OPIMAuth' {
             $Result.Caught | Should -BeNullOrEmpty
             $Result.State.ContainsKey('ObjectId') | Should -BeTrue
             $Result.State.ObjectId | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'When the session carries an access mode (-Access)' {
+        # The mode is a property of the session: -Access names it, a call for the session's tenant that
+        # names none keeps it, and anything else is ReadWrite. The Graph request asks for the scope list
+        # of the mode, and the state records it as Access. Another mode than the cached session's is a
+        # cache miss, and a state without Access is one too.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Get-AzToken -MockWith $script:AzTokenMock
+            Mock -ModuleName Omnicit.PIM Connect-MgGraph {}
+            Mock -ModuleName Omnicit.PIM Get-OPIMGraphSessionFingerprint { 'fp' }
+            Mock -ModuleName Omnicit.PIM Get-OPIMGraphSessionState { 'Own' }
+        }
+        BeforeEach {
+            InModuleScope Omnicit.PIM {
+                $script:_OPIMAuthState = $null
+                $script:_OPIMSignInLatch = $null
+            }
+        }
+        AfterAll {
+            InModuleScope Omnicit.PIM {
+                $script:_OPIMAuthState = $null
+                $script:_OPIMSignInLatch = $null
+                $script:_OPIMInteractiveCredential = $null
+            }
+        }
+
+        It 'no -Access and no session signs in with the ReadWrite set and records Access ReadWrite' {
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0 -Key 'Interactive'
+            $Call = (Get-AzTokenCall -Kind Graph)[0]
+            ($Call.Scope -join ',') | Should -BeExactly ($GraphScopeList -join ',')
+            $Call.ClientId | Should -BeExactly $GraphClientId
+            $Result.State.Access | Should -BeExactly 'ReadWrite'
+            $Result.State.ClientId | Should -BeExactly $GraphClientId
+        }
+
+        It '-Access Read signs in with the Read set and records Access Read, with <Name>' -ForEach @(
+            @{ Name = 'the built-in client'; Arguments = @{ TenantId = 'aaaaaaaa-0000-0000-0000-00000000000a'; Access = 'Read' }; Client = '14d82eec-204b-4c2f-b7e8-296a70dab67e' }
+            @{ Name = 'an own client id'; Arguments = @{ TenantId = 'aaaaaaaa-0000-0000-0000-00000000000a'; Access = 'Read'; ClientId = '44444444-4444-4444-4444-444444444444' }; Client = '44444444-4444-4444-4444-444444444444' }
+        ) {
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments $Arguments
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0
+            $Call = (Get-AzTokenCall -Kind Graph)[0]
+            ($Call.Scope -join ',') | Should -BeExactly ($ReadGraphScopeList -join ',')
+            $Call.ClientId | Should -BeExactly $Client
+            $Result.State.Access | Should -BeExactly 'Read'
+            $Result.State.ClientId | Should -BeExactly $Client
+        }
+
+        It 'records -Access <Asked> as <Recorded>, the case the transports'' access gate compares with' -ForEach @(
+            @{ Asked = 'read'; Recorded = 'Read' }
+            @{ Asked = 'READWRITE'; Recorded = 'ReadWrite' }
+        ) {
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; Access = $Asked }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            $Result.State.Access | Should -BeExactly $Recorded
+        }
+
+        It 'a later call without -Access on a Read session keeps Read and is a cached return' {
+            $First = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; Access = 'Read' }
+            $First.Caught | Should -BeNullOrEmpty
+            $Second = Invoke-RenewalSignIn -State $First.State -Tracker $First.Tracker
+
+            $Second.Caught | Should -BeNullOrEmpty
+            $Second.Verbose | Should -Contain "[Initialize-OPIMAuth] Returning cached auth state for tenant '$TenantA'."
+            Assert-AzTokenCall -Graph 1 -Arm 0
+            [object]::ReferenceEquals($First.State, $Second.State) | Should -BeTrue -Because 'a cached return writes no new state'
+            $Second.State.Access | Should -BeExactly 'Read'
+            $Second.Refusal | Should -BeNullOrEmpty
+        }
+
+        It '-Access <Asked> on a cached <Cached> session is a miss and signs in with the <Asked> set' -ForEach @(
+            @{ Cached = 'Read'; Asked = 'ReadWrite' }
+            @{ Cached = 'ReadWrite'; Asked = 'Read' }
+        ) {
+            $State = New-RenewalState -Valid
+            $State.Access = $Cached
+            $State.ClientId = $GraphClientId
+            $Result = Invoke-RenewalSignIn -State $State -Tracker $null -Arguments @{ Access = $Asked }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0 -Force $false -Key 'Interactive'
+            $Expected = if ($Asked -eq 'Read') { $ReadGraphScopeList } else { $GraphScopeList }
+            ((Get-AzTokenCall -Kind Graph)[0].Scope -join ',') | Should -BeExactly ($Expected -join ',')
+            $Result.State.Access | Should -BeExactly $Asked
+        }
+
+        It 'a valid session whose state records no <Missing> is a miss' -ForEach @(
+            @{ Missing = 'Access' }
+            @{ Missing = 'ClientId' }
+        ) {
+            # A state an earlier build wrote in the same process: it never answers for a mode or a client.
+            $State = New-RenewalState -Valid
+            $State.Access = 'ReadWrite'
+            $State.ClientId = $GraphClientId
+            $State.Remove($Missing)
+            $Result = Invoke-RenewalSignIn -State $State -Tracker $null
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0 -Force $false
+            ((Get-AzTokenCall -Kind Graph)[0].Scope -join ',') | Should -BeExactly ($GraphScopeList -join ',')
+            $Result.State.Access | Should -BeExactly 'ReadWrite'
+            $Result.State.ClientId | Should -BeExactly $GraphClientId
+        }
+
+        It 'a call for another tenant without -Access is ReadWrite, whatever the session''s mode' {
+            $State = New-RenewalState -Valid
+            $State.Access = 'Read'
+            $State.ClientId = $GraphClientId
+            $script:GraphTid = $TenantB
+            $Result = Invoke-RenewalSignIn -State $State -Tracker $null -Arguments @{ TenantId = $TenantB }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            ((Get-AzTokenCall -Kind Graph)[0].Scope -join ',') | Should -BeExactly ($GraphScopeList -join ',')
+            $Result.State.Access | Should -BeExactly 'ReadWrite'
+        }
+    }
+
+    Context 'When the session signs in with an own client id (-ClientId)' {
+        # The client is part of the sign-in: -ClientId names it, a call for the session's tenant that
+        # names none keeps it, and anything else uses the built-in Microsoft Graph Command Line Tools
+        # client. The Graph request carries it, the ARM request carries none, and the state records it.
+        # Another client than the cached session's is a cache miss that passes Force and never renews
+        # silently. An own client needs a tenant.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Get-AzToken -MockWith $script:AzTokenMock
+            Mock -ModuleName Omnicit.PIM Connect-MgGraph {}
+            Mock -ModuleName Omnicit.PIM Disconnect-MgGraph {}
+            Mock -ModuleName Omnicit.PIM Get-OPIMGraphSessionFingerprint { 'fp' }
+            Mock -ModuleName Omnicit.PIM Get-OPIMGraphSessionState { 'Own' }
+        }
+        BeforeEach {
+            InModuleScope Omnicit.PIM {
+                $script:_OPIMAuthState = $null
+                $script:_OPIMSignInLatch = $null
+            }
+        }
+        AfterAll {
+            InModuleScope Omnicit.PIM {
+                $script:_OPIMAuthState = $null
+                $script:_OPIMSignInLatch = $null
+                $script:_OPIMInteractiveCredential = $null
+            }
+        }
+
+        It '-ClientId X signs in with ClientId X and records it, asking for the own-client ReadWrite set' {
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0 -Key 'Interactive', 'ClientId'
+            $Call = (Get-AzTokenCall -Kind Graph)[0]
+            $Call.ClientId | Should -BeExactly $OwnClientId
+            # Eligibilities are only listed: an own client asks for .Read on them, .ReadWrite on the
+            # assignments.
+            ($Call.Scope -join ',') | Should -BeExactly ($OwnClientGraphScopeList -join ',')
+            $Result.State.ClientId | Should -BeExactly $OwnClientId
+            $Result.State.Access | Should -BeExactly 'ReadWrite'
+        }
+
+        It 'the ARM request carries no ClientId' {
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId; IncludeARM = $true }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 1
+            (Get-AzTokenCall -Kind Graph)[0].ClientId | Should -BeExactly $OwnClientId
+            (Get-AzTokenCall -Kind Arm)[0].Keys | Should -Not -Contain 'ClientId'
+            (Get-AzTokenCall -Kind Arm)[0].Keys | Should -Not -Contain 'Scope'
+            $Result.State.ArmToken | Should -Not -BeNullOrEmpty
+        }
+
+        It 'records the client id in its canonical form, and the built-in client in upper case is the built-in client' {
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ ClientId = $GraphClientId.ToUpperInvariant() }
+
+            # No tenant: the built-in client is not refused at 'organizations', whatever its letter case.
+            $Result.Caught | Should -BeNullOrEmpty
+            $Call = (Get-AzTokenCall -Kind Graph)[0]
+            $Call.ClientId | Should -BeExactly $GraphClientId
+            ($Call.Scope -join ',') | Should -BeExactly ($GraphScopeList -join ',')
+            $Result.State.ClientId | Should -BeExactly $GraphClientId
+        }
+
+        It 'a later call without -ClientId on an own-client session keeps the client and is a cached return' {
+            $First = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId }
+            $First.Caught | Should -BeNullOrEmpty
+            $Second = Invoke-RenewalSignIn -State $First.State -Tracker $First.Tracker
+
+            $Second.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0
+            [object]::ReferenceEquals($First.State, $Second.State) | Should -BeTrue -Because 'a cached return writes no new state'
+            $Second.State.ClientId | Should -BeExactly $OwnClientId
+        }
+
+        It 'a renewal without -ClientId of an own-client session keeps the client, with no Force' {
+            $State = New-RenewalState
+            $State.Access = 'ReadWrite'
+            $State.ClientId = $OwnClientId
+            $Result = Invoke-RenewalSignIn -State $State -Tracker $null
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0 -Force $false
+            (Get-AzTokenCall -Kind Graph)[0].ClientId | Should -BeExactly $OwnClientId
+            $Result.State.ClientId | Should -BeExactly $OwnClientId
+        }
+
+        It '-ClientId other than the cached client is a miss, passes Force and the new ClientId: <Name>' -ForEach @(
+            @{ Name = 'an own client on a built-in session'; Cached = '14d82eec-204b-4c2f-b7e8-296a70dab67e'; Asked = '44444444-4444-4444-4444-444444444444' }
+            @{ Name = 'another own client'; Cached = '44444444-4444-4444-4444-444444444444'; Asked = '55555555-5555-5555-5555-555555555555' }
+            @{ Name = 'the built-in client on an own-client session'; Cached = '44444444-4444-4444-4444-444444444444'; Asked = '14d82eec-204b-4c2f-b7e8-296a70dab67e' }
+        ) {
+            # A valid session in the system browser, and a record of the interactive credential that
+            # names the cached client and the session's tenant: the change of client still signs in
+            # interactively with Force, never silently from the other client's credential.
+            $State = New-RenewalState -Valid
+            $State.Access = 'ReadWrite'
+            $State.ClientId = $Cached
+            $Result = Invoke-RenewalSignIn -State $State -Tracker @{ ClientId = $Cached; Tenant = $TenantA } -Arguments @{ TenantId = $TenantA; ClientId = $Asked }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            Assert-AzTokenCall -Graph 1 -Arm 0 -Force $true -Key 'Interactive'
+            (Get-AzTokenCall -Kind Graph)[0].ClientId | Should -BeExactly $Asked
+            $Result.State.ClientId | Should -BeExactly $Asked
+            $Result.Tracker.ClientId | Should -BeExactly $Asked
+        }
+
+        It 'a call for another tenant without -ClientId uses the default client' {
+            $State = New-RenewalState -Valid
+            $State.Access = 'ReadWrite'
+            $State.ClientId = $OwnClientId
+            $script:GraphTid = $TenantB
+            $Result = Invoke-RenewalSignIn -State $State -Tracker $null -Arguments @{ TenantId = $TenantB }
+
+            $Result.Caught | Should -BeNullOrEmpty
+            # The state records another client than the one this request passes, so Force (R8).
+            Assert-AzTokenCall -Graph 1 -Arm 0 -Force $true
+            $Call = (Get-AzTokenCall -Kind Graph)[0]
+            $Call.ClientId | Should -BeExactly $GraphClientId
+            ($Call.Scope -join ',') | Should -BeExactly ($GraphScopeList -join ',')
+            $Result.State.ClientId | Should -BeExactly $GraphClientId
+        }
+
+        It '-ClientId not a GUID is refused before Get-AzToken: <Name>' -ForEach @(
+            @{ Name = 'a name'; Value = 'my-app' }
+            @{ Name = 'white space'; Value = ' ' }
+            @{ Name = 'a GUID with a character too many'; Value = '44444444-4444-4444-4444-4444444444444' }
+        ) {
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $Value }
+
+            $Result.Caught | Should -Not -BeNullOrEmpty
+            $Result.Caught.FullyQualifiedErrorId | Should -BeExactly 'Initialize-OPIMAuth' -Because 'a validation error carries no error id, only the command'
+            $Result.Caught.CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::InvalidArgument)
+            $Result.Caught.Exception.Message | Should -BeLike '*not a GUID*'
+            $Result.Caught.Exception.Message | Should -BeLike '*Nothing was signed in.'
+            Assert-AzTokenCall -Graph 0 -Arm 0
+            Should -Invoke -ModuleName Omnicit.PIM Connect-MgGraph -Times 0 -Scope It
+            $Result.State | Should -BeNullOrEmpty
+            # As every refusal in the function, the calling command stays latched (EntraRBAC A19).
+            $Result.Refusal | Should -BeExactly 'Invoke-RenewalCommand'
+        }
+
+        It 'an own -ClientId with no tenant is refused before Get-AzToken, with the message: <Name>' -ForEach @(
+            @{ Name = 'no -TenantId and no session'; Arguments = @{ ClientId = '44444444-4444-4444-4444-444444444444' } }
+            @{ Name = '-TenantId organizations'; Arguments = @{ TenantId = 'organizations'; ClientId = '44444444-4444-4444-4444-444444444444' } }
+            @{ Name = '-TenantId organizations in read mode'; Arguments = @{ TenantId = 'Organizations'; ClientId = '44444444-4444-4444-4444-444444444444'; Access = 'Read' } }
+        ) {
+            $Expected = "An own client id (-ClientId) needs a tenant: a customer's app registration is normally single-tenant " +
+                "and is refused at the 'organizations' endpoint. Add -TenantId or -TenantAlias. Nothing was signed in."
+            $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments $Arguments
+
+            $Result.Caught | Should -Not -BeNullOrEmpty
+            $Result.Caught.Exception.Message | Should -BeExactly $Expected
+            $Result.Caught.FullyQualifiedErrorId | Should -BeExactly 'Initialize-OPIMAuth' -Because 'a validation error carries no error id, only the command'
+            $Result.Caught.CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::InvalidArgument)
+            Assert-AzTokenCall -Graph 0 -Arm 0
+            Should -Invoke -ModuleName Omnicit.PIM Connect-MgGraph -Times 0 -Scope It
+            $Result.State | Should -BeNullOrEmpty
+            $Result.Refusal | Should -BeExactly 'Invoke-RenewalCommand'
+        }
+
+        It 'after Disconnect-OPIM the next sign-in is ReadWrite with the default client' {
+            $Result = InModuleScope Omnicit.PIM -Parameters @{ TenantA = $TenantA; OwnClientId = $OwnClientId } {
+                param($TenantA, $OwnClientId)
+                Initialize-OPIMAuth -TenantId $TenantA -Access Read -ClientId $OwnClientId
+                $Before = $script:_OPIMAuthState
+                Disconnect-OPIM
+                $Between = $script:_OPIMAuthState
+                # No tenant either: the session is gone, so the built-in client signs in at
+                # 'organizations' and is not refused.
+                Initialize-OPIMAuth
+                @{ Before = $Before; Between = $Between; After = $script:_OPIMAuthState }
+            }
+
+            $Result.Before.Access | Should -BeExactly 'Read'
+            $Result.Before.ClientId | Should -BeExactly $OwnClientId
+            $Result.Between | Should -BeNullOrEmpty
+            Should -Invoke -ModuleName Omnicit.PIM Disconnect-MgGraph -Times 1 -Exactly -Scope It
+            Assert-AzTokenCall -Graph 2 -Arm 0
+            $Second = (Get-AzTokenCall -Kind Graph)[1]
+            $Second.ClientId | Should -BeExactly $GraphClientId
+            ($Second.Scope -join ',') | Should -BeExactly ($GraphScopeList -join ',')
+            $Second.Keys | Should -Not -Contain 'Tenant'
+            $Result.After.Access | Should -BeExactly 'ReadWrite'
+            $Result.After.ClientId | Should -BeExactly $GraphClientId
         }
     }
 }

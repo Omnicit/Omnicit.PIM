@@ -199,6 +199,8 @@ Describe 'OPIMTransportTripwire module code paths' {
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ClaimsSatisfied  = $false
                 DeviceCode       = $true
+                Access           = 'ReadWrite'
+                ClientId         = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
                 ArmToken         = $null
                 ArmTokenExpiry   = $null
                 ArmTokenTenantId = $null
