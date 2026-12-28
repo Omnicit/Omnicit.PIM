@@ -202,9 +202,11 @@ Describe 'Get-OPIMConfiguration' {
             $Headers.Count | Should -Be $Items.Count
         }
 
-        It 'lists the columns in order, with Environment and ClientId after TenantId' {
+        It 'lists the columns in order, with Environment after TenantId and no ClientId column' {
+            # ClientId is a property of the object only: a column would push the table past a 120-column
+            # console for every user, also those who store no client id.
             $Items = @($script:View.TableControl.TableRowEntries.TableRowEntry.TableColumnItems.TableColumnItem)
-            (($Items | ForEach-Object { $_.PropertyName }) -join ',') | Should -BeExactly 'TenantAlias,TenantId,Environment,ClientId,DirectoryRoleCount,EntraIDGroupCount,AzureRoleCount'
+            (($Items | ForEach-Object { $_.PropertyName }) -join ',') | Should -BeExactly 'TenantAlias,TenantId,Environment,DirectoryRoleCount,EntraIDGroupCount,AzureRoleCount'
         }
     }
 
@@ -244,11 +246,19 @@ Describe 'Get-OPIMConfiguration' {
             $null -eq (Get-OPIMConfiguration -TenantAlias $Alias -TenantMapPath 'TestDrive:\TenantMap.psd1').ClientId | Should -BeTrue
         }
 
-        It 'shows the client id in the table view' {
-            $Text = Get-OPIMConfiguration -TenantMapPath 'TestDrive:\TenantMap.psd1' | Where-Object TenantAlias -In 'own', 'none' | Out-String -Width 200
+        It 'adds no ClientId column to the table view, which keeps all its columns at 120 characters' {
+            $Text = Get-OPIMConfiguration -TenantMapPath 'TestDrive:\TenantMap.psd1' | Where-Object TenantAlias -In 'own', 'none' | Out-String -Width 120
             $Header = ($Text -split '\r?\n' | Where-Object { $_ -match 'TenantAlias' } | Select-Object -First 1)
-            $Header | Should -Match 'TenantAlias\s+TenantId\s+Environment\s+ClientId\s+'
-            $Text | Should -Match 'own\s+00000000-0000-0000-0000-000000000001\s+Global\s+11111111-2222-3333-4444-555555555555\s+'
+            $Header | Should -Match '^TenantAlias\s+TenantId\s+Environment\s+DirectoryRoleCount\s+EntraIDGroupCount\s+AzureRoleCount\s*$'
+            $Header | Should -Not -Match 'ClientId'
+            $Text | Should -Not -Match '11111111-2222-3333-4444-555555555555'
+        }
+
+        It 'still shows the ClientId property through Format-List and Select-Object' {
+            $Own = Get-OPIMConfiguration -TenantAlias 'own' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            ($Own | Format-List | Out-String -Width 200) | Should -Match 'ClientId\s+:\s+11111111-2222-3333-4444-555555555555'
+            ($Own | Select-Object -ExpandProperty ClientId) | Should -BeExactly '11111111-2222-3333-4444-555555555555'
+            ($Own | Select-Object TenantAlias, ClientId | Out-String -Width 200) | Should -Match 'own\s+11111111-2222-3333-4444-555555555555'
         }
     }
 
