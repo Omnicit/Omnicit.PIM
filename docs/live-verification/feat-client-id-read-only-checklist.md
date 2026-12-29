@@ -150,12 +150,13 @@ Enable-OPIMDirectoryRole -RoleName 'Usage Summary Reports Reader' -Justification
 (Get-Date).ToString('HH:mm')
 ```
 
-**Expect:** no consent page; the three lines `True`; the scopes `AdministrativeUnit.Read.All`,
-`PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup`, `PrivilegedEligibilitySchedule.Read.AzureADGroup`,
-`RoleAssignmentSchedule.ReadWrite.Directory`, `RoleEligibilitySchedule.Read.Directory`, `User.Read`
-(and possibly `openid profile offline_access`); the activation `Provisioned`; the time.
+**Expect:** no consent page; the three lines `True`; the activation `Provisioned`; the time.
 **Record:** whether the browser showed a sign-in error such as `AADSTS50059` -- the browser path with
-an own single-tenant app is not measured before this check (F1).
+an own single-tenant app is not measured before this check (F1) -- and the scope list. Microsoft
+Entra ID puts every delegated scope consented for the app into the token, not only the ones asked
+for, so the list shows the grant: on 2026-12-29 it held the 8 scopes of the union and, from the
+first consent, `RoleEligibilitySchedule.ReadWrite.Directory` and
+`PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup`.
 **Failure looks like:** a consent page (the admin consent is missing), `False`, or a wider scope.
 
 Result:
@@ -181,12 +182,15 @@ Result:
 
 ```powershell
 Connect-OPIM -TenantId $T
-"Client after Connect-OPIM without -ClientId is the built-in client: $((Get-MgContext).ClientId -eq '14d82eec-204b-4c2f-b7e8-296a70dab67e')"
+$Context = Get-MgContext
+"Client after Connect-OPIM without -ClientId is no longer opim-s4-client: $($Context.ClientId -ne $App)"
+"App name of the Graph session: $($Context.AppName)"
 Connect-OPIM -TenantId $T -ClientId $App
 "Client after -ClientId again is opim-s4-client: $((Get-MgContext).ClientId -eq $App)"
 ```
 
-**Expect:** both lines `True`.
+**Expect:** both client lines `True`; the app name `Microsoft Graph Command Line Tools` (or empty,
+if the Graph SDK does not read it from the token).
 **Record:** whether each of the two calls opened the browser (a new sign-in) or returned without
 one, and whether the second showed a page at all.
 **Failure looks like:** `False` -- the session kept the earlier client.
@@ -212,10 +216,9 @@ Enable-OPIMMyRole -WhatIf | Out-Null
 "Session still read-only after pim -WhatIf: $((& (Get-Module Omnicit.PIM) { $script:_OPIMAuthState.Access }) -eq 'Read')"
 ```
 
-**Expect:** no consent page; the scopes `AdministrativeUnit.Read.All`, `PrivilegedAssignmentSchedule.Read.AzureADGroup`,
-`PrivilegedEligibilitySchedule.Read.AzureADGroup`, `RoleAssignmentSchedule.Read.Directory`,
-`RoleEligibilitySchedule.Read.Directory`, `User.Read` (and possibly `openid profile offline_access`);
-the three eligible tables as in the portal-parity run; three errors `ReadOnlySession` ("The session
+**Expect:** no consent page; the scope list as in 3.1 (the token carries the whole grant, see 3.1;
+the read-only session is enforced by the module's gate, not by the token); the three eligible
+tables as in the portal-parity run; three errors `ReadOnlySession` ("The session
 was signed in read-only, so the module does not send this POST request. ..."); equal counts; `True`.
 **Failure looks like:** a consent page, a listing that fails with a permission error, an
 activation, or `False`.
