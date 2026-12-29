@@ -217,7 +217,8 @@ instead: an administrator consents it once, for the permissions the module asks 
 ### Register the app
 
 1. In the Microsoft Entra admin center, under **App registrations**, create a new registration.
-   "Accounts in this organizational directory only" is enough.
+   "Accounts in this organizational directory only" is enough for a sign-in in the browser; a
+   device code sign-in needs "Accounts in any organizational directory" (see below).
 2. Under **Authentication**, add the platform **Mobile and desktop applications** with the redirect
    URI `http://localhost`.
 3. Under **Authentication**, set **Allow public client flows** to **Yes**. A device code sign-in
@@ -278,6 +279,10 @@ pim -TenantAlias contoso                                                  # sign
 - An own client id needs a tenant: `-TenantId`, `-TenantAlias`, or a session already signed in to
   one. An app registration is normally single-tenant and is refused at the common sign-in endpoint,
   so `-ClientId` with no tenant at all is refused before any sign-in.
+- A device code sign-in (`-DeviceCode`) with your own app works only when the app accepts accounts
+  in any organizational directory (multitenant). AzAuth asks for the device code without naming the
+  tenant, so with a single-tenant app the sign-in waits until you press Ctrl+C; Omnicit.PIM warns
+  before it asks. Sign in without `-DeviceCode`, in the browser, to use a single-tenant app.
 - `-ClientId` on `Connect-OPIM` wins over the client id the alias stores. `Connect-OPIM -TenantAlias`,
   `pim -TenantAlias` and `unpim -TenantAlias` sign in with the app the alias stores.
 - A command that names no client id -- an alias that stores none, the `-All*` forms of `pim` and

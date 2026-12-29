@@ -5623,6 +5623,79 @@ Describe 'Initialize-OPIMAuth' {
             $Result.Refusal | Should -BeExactly 'Invoke-RenewalCommand'
         }
 
+        Context 'When a device code sign-in uses an own client id' {
+            # Measured live: AzAuth 2.11.0 asks for the device code at 'organizations' whatever -Tenant
+            # says, so a single-tenant app waits until Ctrl+C. The module warns once per device code
+            # Graph token request with an own client, and never on a cached return, in the system
+            # browser, with the built-in client or for the ARM request.
+            BeforeAll {
+                $OwnDeviceCodeWarning = 'A device code sign-in with your own app registration works only when the app accepts accounts ' +
+                    'in any organizational directory (multitenant). AzAuth asks for the device code without naming the ' +
+                    'tenant, so for a single-tenant app the sign-in waits until you press Ctrl+C. Sign in without ' +
+                    '-DeviceCode to use a single-tenant app.'
+            }
+
+            It 'writes the warning exactly once before the device code request with an own -ClientId' {
+                $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId; DeviceCode = $true }
+
+                $Result.Caught | Should -BeNullOrEmpty
+                Assert-AzTokenCall -Graph 1 -Arm 0 -Key 'DeviceCode', 'ClientId'
+                (Get-AzTokenCall -Kind Graph)[0].ClientId | Should -BeExactly $OwnClientId
+                @($Result.Warnings | Where-Object { $_ -ceq $OwnDeviceCodeWarning }).Count | Should -Be 1
+            }
+
+            It 'writes it once, not twice, when -IncludeARM adds the ARM device code request' {
+                $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId; DeviceCode = $true; IncludeARM = $true }
+
+                $Result.Caught | Should -BeNullOrEmpty
+                Assert-AzTokenCall -Graph 1 -Arm 1 -Key 'DeviceCode'
+                @($Result.Warnings | Where-Object { $_ -ceq $OwnDeviceCodeWarning }).Count | Should -Be 1
+            }
+
+            It 'writes it for a device code renewal that keeps the session''s own client' {
+                $State = New-RenewalState
+                $State.DeviceCode = $true
+                $State.Access = 'ReadWrite'
+                $State.ClientId = $OwnClientId
+                $Result = Invoke-RenewalSignIn -State $State -Tracker $null
+
+                $Result.Caught | Should -BeNullOrEmpty
+                Assert-AzTokenCall -Graph 1 -Arm 0 -Key 'DeviceCode'
+                (Get-AzTokenCall -Kind Graph)[0].ClientId | Should -BeExactly $OwnClientId
+                @($Result.Warnings | Where-Object { $_ -ceq $OwnDeviceCodeWarning }).Count | Should -Be 1
+            }
+
+            It 'writes no warning for a device code sign-in with the built-in client' {
+                $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; DeviceCode = $true }
+
+                $Result.Caught | Should -BeNullOrEmpty
+                Assert-AzTokenCall -Graph 1 -Arm 0 -Key 'DeviceCode'
+                (Get-AzTokenCall -Kind Graph)[0].ClientId | Should -BeExactly $GraphClientId
+                $Result.Warnings | Should -Not -Contain $OwnDeviceCodeWarning
+            }
+
+            It 'writes no warning for a sign-in in the system browser with an own -ClientId' {
+                $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId }
+
+                $Result.Caught | Should -BeNullOrEmpty
+                Assert-AzTokenCall -Graph 1 -Arm 0 -Key 'Interactive'
+                (Get-AzTokenCall -Kind Graph)[0].ClientId | Should -BeExactly $OwnClientId
+                $Result.Warnings | Should -Not -Contain $OwnDeviceCodeWarning
+            }
+
+            It 'writes no warning on a cached return of a device code session with an own client' {
+                $First = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId; DeviceCode = $true }
+                $First.Caught | Should -BeNullOrEmpty
+                @($First.Warnings | Where-Object { $_ -ceq $OwnDeviceCodeWarning }).Count | Should -Be 1
+                $Second = Invoke-RenewalSignIn -State $First.State -Tracker $First.Tracker -Arguments @{ TenantId = $TenantA; DeviceCode = $true }
+
+                $Second.Caught | Should -BeNullOrEmpty
+                Assert-AzTokenCall -Graph 1 -Arm 0
+                [object]::ReferenceEquals($First.State, $Second.State) | Should -BeTrue -Because 'a cached return writes no new state'
+                $Second.Warnings | Should -Not -Contain $OwnDeviceCodeWarning
+            }
+        }
+
         It 'after Disconnect-OPIM the next sign-in is ReadWrite with the default client' {
             $Result = InModuleScope Omnicit.PIM -Parameters @{ TenantA = $TenantA; OwnClientId = $OwnClientId } {
                 param($TenantA, $OwnClientId)

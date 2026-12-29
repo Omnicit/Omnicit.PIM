@@ -191,6 +191,12 @@ LONG DESCRIPTION
     every new session without a stored or given client id uses Microsoft Graph Command Line
     Tools. Another client id than the session's is a new sign-in.
 
+    A device code sign-in (-DeviceCode) with your own app works only when the app accepts
+    accounts in any organizational directory (multitenant). AzAuth asks for the device code
+    without naming the tenant, so with a single-tenant app the sign-in waits until you press
+    Ctrl+C; Omnicit.PIM writes a warning before it asks. Sign in without -DeviceCode, in the
+    browser, to use a single-tenant app.
+
     SOVEREIGN CLOUDS
 
     Connect-OPIM, Enable-OPIMMyRole (pim) and Disable-OPIMMyRole (unpim) take -Environment to sign

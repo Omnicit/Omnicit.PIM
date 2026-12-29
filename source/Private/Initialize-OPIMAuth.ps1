@@ -245,7 +245,9 @@ function Initialize-OPIMAuth {
     The client is recorded in the auth state (ClientId). When omitted, the session's client is kept for
     a call that names the session's tenant or none, and the built-in client is used otherwise. A
     request for another client than the cached session's signs in again with -Force, never silently.
-    The Azure Resource Manager sign-in names no client id, whatever this is.
+    The Azure Resource Manager sign-in names no client id, whatever this is. A device code token
+    request with an own client writes one warning first: AzAuth asks for the device code without
+    naming the tenant, so a single-tenant app waits until Ctrl+C (measured with AzAuth 2.11.0).
 
     .EXAMPLE
     Initialize-OPIMAuth -TenantId 'contoso.onmicrosoft.com'
@@ -749,6 +751,18 @@ function Initialize-OPIMAuth {
                 # the system browser returned. A request that throws leaves it cleared, so the next
                 # renewal is interactive.
                 $script:_OPIMInteractiveCredential = $null
+                # Measured live (AzAuth 2.11.0, Azure.Identity 1.21.0): AzAuth asks for the device code at
+                # 'organizations' whatever -Tenant says, Entra answers AADSTS50059 for a single-tenant app,
+                # and Get-AzToken then waits until Ctrl+C (-TimeoutSeconds does not end it). The module
+                # cannot name the tenant without a persistent AzAuth cache (SECURITY 5), so it warns once
+                # per device code request with an own client. The silent path above never sends a device
+                # code, and the ARM request names no client id.
+                if ($UseDeviceCode -and $EffectiveClientId -ne $DefaultGraphClientId) {
+                    Write-Warning ('A device code sign-in with your own app registration works only when the app accepts accounts ' +
+                        'in any organizational directory (multitenant). AzAuth asks for the device code without naming the ' +
+                        'tenant, so for a single-tenant app the sign-in waits until you press Ctrl+C. Sign in without ' +
+                        '-DeviceCode to use a single-tenant app.')
+                }
                 try {
                     $GraphResult = Invoke-OPIMAzTokenCall -TokenParameter $GraphTokenParams -DeviceCodeFlow:$UseDeviceCode
                 } catch {

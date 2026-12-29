@@ -116,7 +116,8 @@ function Connect-OPIM {
     message, so run the rest of the script after the command has returned. Capturing the output in a
     variable shows nothing until the flow ends (up to 15 minutes). The mode is remembered until
     Disconnect-OPIM, and each new sign-in shows a new code: a renewal of a token near its expiry, a
-    sign-in after a token was rejected and an ACRS step-up included.
+    sign-in after a token was rejected and an ACRS step-up included. With an own -ClientId the
+    device code works only for a multitenant app; see Get-Help Connect-OPIM -Parameter ClientId.
 
     .PARAMETER Environment
     The cloud to sign in to: 'Global', 'USGov' (US Government, GCC High), 'USGovDoD' (US Government,
@@ -158,7 +159,11 @@ function Connect-OPIM {
     signs in with the client id it stores, if any; otherwise a call for the session's tenant keeps the
     session's client, and any other call uses the built-in application. Another client id than the
     session's is a new sign-in. An own client id needs a tenant (-TenantId, -TenantAlias or a signed-in
-    session). Azure Resource Manager always signs in with AzAuth's own client.
+    session). Azure Resource Manager always signs in with AzAuth's own client. With -DeviceCode the
+    app must accept accounts in any organizational directory (multitenant): AzAuth asks for the
+    device code without naming the tenant, so for a single-tenant app the sign-in waits until you
+    press Ctrl+C, and Omnicit.PIM writes a warning before it asks. Sign in without -DeviceCode to use
+    a single-tenant app.
     #>
     [Alias('Connect-PIM')]
     [CmdletBinding(DefaultParameterSetName = 'ByTenantId')]

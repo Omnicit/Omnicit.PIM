@@ -535,6 +535,23 @@ User.Read
   map is read, and writes that refusal non-terminating. In both, and in the `*-OPIMConfiguration`
   cmdlets, a `-ClientId` that is null, empty or only white space (`[string]::IsNullOrWhiteSpace`)
   names no client id and is not refused.
+- **Device code with an own client id.** Measured in the test tenant on 2026-12-29:
+  `Get-AzToken -DeviceCode -ClientId <app> -Tenant <tenant>` (AzAuth 2.11.0) never names the tenant
+  in the device code request. AzAuth builds `DeviceCodeCredential` with the client id only and
+  passes `-Tenant` only as `TokenRequestContext.TenantId`, which Azure.Identity 1.21.0 (the copy
+  AzAuth ships) ignores for the device code request, so it goes to `/organizations`. For a
+  single-tenant app Entra answers HTTP 400 AADSTS50059, the device code callback never runs, and
+  `Get-AzToken` waits in `TryTake(Timeout.Infinite)`; `-TimeoutSeconds` does not end that wait, only
+  Ctrl+C does. Tried: a direct POST to the tenant's devicecode endpoint answers 200 and to
+  `/organizations` 400 AADSTS50059; a credential with `TenantId` on its options issues a code;
+  `AZURE_TENANT_ID` does not help; the multitenant built-in clients (Microsoft Graph Command Line
+  Tools, Azure CLI) issue a code. The module cannot name the tenant itself: AzAuth's persistent
+  token cache, whose path does, is forbidden by SECURITY 5. So `Initialize-OPIMAuth` writes one
+  `Write-Warning` directly before each device code Graph token request whose effective client is
+  not the built-in one -- never on the cached return, never on the silent renewal (which a device
+  code session never takes) and never for the ARM request, which names no client id -- and the
+  README, the about topic and `Connect-OPIM`'s help say a device code needs a multitenant app. The
+  interactive (system browser) path with an own client id is not measured.
 - **The stored client id (A12's model).** `Get-OPIMTenantMapClientId` is the single interpreter of a
   tenant map entry's `ClientId` for a sign-in, modelled on `Get-OPIMTenantMapEnvironment`: `$null`
   for the old string form, `$null`, a table without the key or a blank value; the GUID in its

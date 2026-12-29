@@ -17,7 +17,9 @@ Sign in with an app registration of your own, or read-only.
   sign-in, and an own client id needs a tenant (`-TenantId`, `-TenantAlias` or a signed-in session).
   A command that names no client id keeps the client of a session in the same tenant; every new
   session without one uses Microsoft Graph Command Line Tools, as before. Azure Resource Manager
-  signs in as before and needs no permission on your app.
+  signs in as before and needs no permission on your app. A device code sign-in with your own app
+  needs a multitenant app, since AzAuth asks for the code without naming the tenant: with a
+  single-tenant app it waits until Ctrl+C, so the module warns first. Sign in without `-DeviceCode`.
 - An app registration of your own is asked for narrower write permissions: the eligibility
   schedules as read permissions (`RoleEligibilitySchedule.Read.Directory`,
   `PrivilegedEligibilitySchedule.Read.AzureADGroup`), since the module only lists them, and the
