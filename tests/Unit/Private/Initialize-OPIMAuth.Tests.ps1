@@ -5644,6 +5644,18 @@ Describe 'Initialize-OPIMAuth' {
                 @($Result.Warnings | Where-Object { $_ -ceq $OwnDeviceCodeWarning }).Count | Should -Be 1
             }
 
+            It 'writes it BEFORE the device code request: a request that never returns still showed it' {
+                # The first token request throws, as a sign-in that fails or is cancelled with Ctrl+C:
+                # a warning written after the request would never be reached.
+                $script:AzTokenThrowAt = @(1)
+                $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId; DeviceCode = $true }
+
+                $Result.Caught | Should -Not -BeNullOrEmpty
+                $Result.Caught.FullyQualifiedErrorId | Should -BeLike 'DeviceCodeAuthFailed*'
+                Assert-AzTokenCall -Graph 1 -Arm 0 -Key 'DeviceCode'
+                @($Result.Warnings | Where-Object { $_ -ceq $OwnDeviceCodeWarning }).Count | Should -Be 1
+            }
+
             It 'writes it once, not twice, when -IncludeARM adds the ARM device code request' {
                 $Result = Invoke-RenewalSignIn -State $null -Tracker $null -Arguments @{ TenantId = $TenantA; ClientId = $OwnClientId; DeviceCode = $true; IncludeARM = $true }
 

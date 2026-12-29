@@ -60,13 +60,13 @@ deactivated.
 or a prompt when the request matches the module's own session, the Graph SDK session in the process
 is still the one the module connected (or the state records no fingerprint), the cached Graph token
 has more than 5 minutes left, and neither `-ClaimsChallenge` nor `-ForceRefresh` was passed
-(`Initialize-OPIMAuth.ps1:420-426`), and, with `-IncludeARM`, the cached ARM token passes the reuse
-check as well (`:471`; see **Azure is signed in separately** below). That return comes before the
-`AZURE_AUTHORITY_HOST` block, so a cached session writes and warns about nothing (`:475-480`); with
+(`Initialize-OPIMAuth.ps1:543-550`), and, with `-IncludeARM`, the cached ARM token passes the reuse
+check as well (`:586`; see **Azure is signed in separately** below). That return comes before the
+`AZURE_AUTHORITY_HOST` block, so a cached session writes and warns about nothing (`:588-595`); with
 the Graph token cached and the ARM token not, only Azure signs in. A call that names no tenant keeps
-the session's tenant (`:348-356`): `organizations` is the authority only for a first sign-in that
-names none -- AzAuth is then asked for no tenant (`:574`) -- and the session is then pinned to the
-`tid` of that sign-in's token (`:791`). A request matches the session when it names the session's
+the session's tenant (`:426-434`): `organizations` is the authority only for a first sign-in that
+names none -- AzAuth is then asked for no tenant (`:700`) -- and the session is then pinned to the
+`tid` of that sign-in's token (`:931`). A request matches the session when it names the session's
 tenant label, or a GUID equal to the `tid` of the session's Graph token, so a GUID for a session
 signed in by domain needs no new sign-in, AND it is for the session's cloud (see **Clouds** below).
 A tenant named by domain is not resolved: the first token's `tid` is recorded, and every later token
@@ -164,11 +164,11 @@ live; the three sovereign clouds are covered by unit tests only (P-12), apart fr
 measurement of the US Government authority refusing a global tenant (below), so do not describe one
 as verified until a live run has covered it.
 
-`Initialize-OPIMAuth` resolves ONE effective cloud per call (`:263-286`): the explicit
+`Initialize-OPIMAuth` resolves ONE effective cloud per call (`:438-461`): the explicit
 `-Environment`; else the session's cloud when the request names the session's tenant
 (`$SessionTenantMatches`, by label or by the `tid` GUID, so a call that names no tenant counts);
 else `Global`. The cloud follows the tenant. A state written before the cloud was recorded is
-`Global`. `$SessionMatches` is the same tenant AND the same cloud (`:293`), so naming another cloud
+`Global`. `$SessionMatches` is the same tenant AND the same cloud (`:468`), so naming another cloud
 is a new Graph sign-in, also for the same tenant, and `-Environment Global` against a session signed
 in without `-Environment` is the same session: no new sign-in, no `Get-AzToken`, no
 `Connect-MgGraph`. The cloud is recorded as `Environment` in the auth state and joins the session
@@ -185,17 +185,17 @@ yet measured live), and a token it did issue for another tenant would be refused
 `TenantMismatch`. A switch of cloud names the tenant (or an alias) of the target cloud.
 
 What the cloud selects, all from the table, after `Get-OPIMCloudEndpoint` has validated the cloud
-(`:285`) and before any token is asked for: the Graph sign-in asks AzAuth for the table's
-`GraphResource` (`https://graph.microsoft.com/` for `Global`, with its trailing slash; `:355`,
-`:447`), at the cloud's sign-in authority, which reaches AzAuth through `AZURE_AUTHORITY_HOST`
+(`:460`) and before any token is asked for: the Graph sign-in asks AzAuth for the table's
+`GraphResource` (`https://graph.microsoft.com/` for `Global`, with its trailing slash; `:567`,
+`:694`), at the cloud's sign-in authority, which reaches AzAuth through `AZURE_AUTHORITY_HOST`
 (below). `Connect-MgGraph -AccessToken` gets `-Environment` (the table's `GraphEnvironment`) only
 off `Global`, so the `Global` call keeps no `-Environment` key at all
-(`Initialize-OPIMAuth.ps1:748-749`). The resource the ARM sign-in passes to AzAuth,
+(`Initialize-OPIMAuth.ps1:886-887`). The resource the ARM sign-in passes to AzAuth,
 `Get-AzToken -Resource`, is the table's `ArmHost` (`https://management.azure.com` for `Global`,
-unchanged; `:387`, `:840`), and the state's `ArmResourceUrl` is that same host (`:956`). The ARM
+unchanged; `:465`, `:982`), and the state's `ArmResourceUrl` is that same host (`:1098`). The ARM
 token of one cloud is never reused or carried into another, even for the same tenant and account: a
-new Graph token keeps the ARM token only for the same cloud (`:784-789`), and a cached ARM token is
-reused only when its `ArmResourceUrl` is the cloud's `ArmHost` (`:469`). AzAuth's one process-wide
+new Graph token keeps the ARM token only for the same cloud (`:924-929`), and a cached ARM token is
+reused only when its `ArmResourceUrl` is the cloud's `ArmHost` (`:584`). AzAuth's one process-wide
 credential bakes the authority in when it is built, so a token request whose cloud's
 `AuthorityHost` differs from the authority the module last asked AzAuth for passes `-Force` (the
 tracker `$script:_OPIMLastAuthorityHost`; see **The AzAuth credential and `-Force`** below).
@@ -203,16 +203,16 @@ tracker `$script:_OPIMLastAuthorityHost`; see **The AzAuth credential and `-Forc
 AzAuth's `Get-AzToken` has no authority parameter: Azure.Identity reads the environment variable
 `AZURE_AUTHORITY_HOST` when the credential is built. Off `Global`, `Initialize-OPIMAuth` sets it to
 the table's `AuthorityHost` ONCE, around both token calls -- the Microsoft Graph and the ARM one --
-and restores it in a `finally` on every path, every terminating error included (`:522-534`,
-`:968-979`). The both-cached return comes before that block (`:475-480`), so a cached session
+and restores it in a `finally` on every path, every terminating error included (`:653-660`,
+`:1110-1121`). The both-cached return comes before that block (`:588-595`), so a cached session
 writes and warns about nothing. The previous value is read with `GetEnvironmentVariable` into
-an UNTYPED variable (`:527`; an absent variable is `$null`, and `[string]` would turn it into `''`),
+an UNTYPED variable (`:653`; an absent variable is `$null`, and `[string]` would turn it into `''`),
 the override flag is set BEFORE the write so a pipeline stop between the two statements never
 leaves the variable set, and the `finally` writes the previous value back exactly, or deletes the
 variable with `[NullString]::Value` when it was absent (`''` would leave it in existence, measured on
 Windows with PowerShell 7.6). `Global` never writes the variable; when the operator's own value
 names another authority than the global one, a WARNING says that the Microsoft Entra ID sign-in,
-for Microsoft Graph and for Azure, follows it (`:535-543`) -- once per sign-in, before the first
+for Microsoft Graph and for Azure, follows it (`:661-668`) -- once per sign-in, before the first
 token call, so a Graph-only sign-in warns too. KNOWN LIMIT: the variable is process-wide, so a
 sign-in through AzAuth that another runspace of the same process makes during a sovereign sign-in
 would read it too. The transports read the cloud from the state: `Invoke-OPIMGraphRequest` takes
@@ -244,12 +244,12 @@ a session in another tenant; without an alias and without `-Environment` nothing
 **A Graph SDK session the module did not connect is refused, never taken back (OPIM-09).** The Graph
 SDK keeps one session per process, and every Graph call goes out under it. Straight after its own
 `Connect-MgGraph`, `Initialize-OPIMAuth` records `Get-OPIMGraphSessionFingerprint` in the auth state
-(`:754`, `:794`). The fingerprint is the module's only read of the session's values.
+(`:897`, `:941`). The fingerprint is the module's only read of the session's values.
 `Get-OPIMGraphSessionState` compares the process's session with the
 fingerprint -- `Untracked` (no fingerprint recorded), `Own`, `Absent` or `Changed` -- at every entry
-of `Initialize-OPIMAuth` (`:412`) and, in `Invoke-OPIMGraphRequest`, before every request and
+of `Initialize-OPIMAuth` (`:533`) and, in `Invoke-OPIMGraphRequest`, before every request and
 retry. `Changed` is the terminating `GraphSessionChanged`, raised before any cached return, token or
-`Connect-MgGraph` (`:431-434`). Nothing takes the session back -- connecting again would move the
+`Connect-MgGraph` (`:557-560`). Nothing takes the session back -- connecting again would move the
 other session's calls to this module's tenant -- so the user runs `Disconnect-OPIM`, which
 disconnects that session too, and signs in again. `Absent` (no session at all, for example after
 `Disconnect-MgGraph`) means the cached token does not count: the function signs in and connects
@@ -271,10 +271,10 @@ write, and `N/A` for any other.
 cmdlet carries on past a terminating error `Initialize-OPIMAuth` raises, and would then send under
 the session or the ARM token an earlier sign-in left. So `Initialize-OPIMAuth` first refuses a
 sign-in when a latched command stands on the call stack OUTSIDE the one that called it
-(`Get-OPIMSignInRefusal -OutsideCaller`, BL-74, `:329-333`): the terminating `SignInRefused`,
+(`Get-OPIMSignInRefusal -OutsideCaller`, BL-74, `:379-383`): the terminating `SignInRefused`,
 before any prompt, latching nothing. Otherwise it latches the calling command (`Lock-OPIMSignIn`,
-`:344`) and releases it only on a success (`Unlock-OPIMSignIn`): at the cached return (`:476`) and
-as the last statement of the `try` around both sign-ins (`:962`), never in its `finally`. Every
+`:394`) and releases it only on a success (`Unlock-OPIMSignIn`): at the cached return (`:593`) and
+as the last statement of the `try` around both sign-ins (`:1109`), never in its `finally`. Every
 refusal and terminating error, and a failed Azure sign-in,
 leave it latched, and both transports then refuse that command's requests with `SignInRefused`:
 `Invoke-OPIMGraphRequest` reads the latch before each request, straight after the session gate (a
@@ -318,8 +318,8 @@ assembly any load context held -- the copy Microsoft.Graph.Authentication ships,
 ships -- and built a public client from it by reflection, which failed beside a
 Microsoft.Graph.Authentication newer than 2.36.0 ("Could not load file or assembly
 'Microsoft.IdentityModel.Abstractions, Version=8.14.0.0, ...'"). A Graph sign-in is now ONE
-`Get-AzToken` call through the nested `Invoke-OPIMAzTokenCall` (`Initialize-OPIMAuth.ps1:289-302`,
-called at `:753`), with these parameters (`:691-704`):
+`Get-AzToken` call through the nested `Invoke-OPIMAzTokenCall` (`Initialize-OPIMAuth.ps1:291-304`,
+called at `:767`), with these parameters (`:693-706`):
 
 - `-Resource`: the table's `GraphResource` for the session's cloud.
 - `-Scope`: the scope list of the session's mode and client, from `Get-OPIMGraphScopeSet` (below).
@@ -338,36 +338,36 @@ called at `:753`), with these parameters (`:691-704`):
 A failed Graph `Get-AzToken` is caught, scrubbed first, and ends the function with the terminating
 `InteractiveAuthFailed` in the system browser (its message adds that a headless system cannot
 launch the browser) or `DeviceCodeAuthFailed` in device code mode (its message adds that a code
-expires after about 15 minutes) (`:628-653`): each keeps AzAuth's message but neither its
+expires after about 15 minutes) (`:768-792`): each keeps AzAuth's message but neither its
 exception nor its record, and its target object is the tenant asked for. When `Get-AzToken` cannot
 be found at all (a `CommandNotFoundException`, read by the nested `Test-OPIMAzAuthMissing`,
-`:260-263`, for both sign-ins), the message says instead that AzAuth is not installed or could not
+`:308-311`, for both sign-ins), the message says instead that AzAuth is not installed or could not
 be loaded and that it needs PowerShell 7.4 or later. A result without a token is the terminating
-`NoAccessToken` (`:664-672`). The state's `Account` is the `Identity` AzAuth reports (`:682`).
+`NoAccessToken` (`:802-810`). The state's `Account` is the `Identity` AzAuth reports (`:820`).
 0.7.0's four MSAL ids -- `MsalAssemblyNotFound`, `MsalBuilderTypeNotFound`, `MsalBuildFailed` and
 `MsalWithClaimsNotFound` -- can no longer occur; every other id kept its meaning.
 
 **The AzAuth credential and `-Force` (EntraRBAC A17).** AzAuth keeps one credential per
 process, in a static field keyed on neither the tenant nor the authority, shared by both sign-ins
 and by any `Get-AzToken` a user runs, and `-Force` is the only way to make it build a new one. A
-token request, Graph or ARM, passes `-Force` for any of three reasons, each its own term (`:704`,
-`:972`), and the Graph request for a fourth, a changed client (`$ClientChanged`, `:618-620`; see
+token request, Graph or ARM, passes `-Force` for any of three reasons, each its own term (`:706`,
+`:986`), and the Graph request for a fourth, a changed client (`$ClientChanged`, `:620-622`; see
 **Access mode and client id** below):
 
 1. `-ForceRefresh`: the token-rejected retry of the Graph transport and the ARM transport's
    refresh after a 401.
-2. Device code mode, on EVERY request (`$DeviceCodeForced`, `:601`): AzAuth reuses the device code
+2. Device code mode, on EVERY request (`$DeviceCodeForced`, `:603`): AzAuth reuses the device code
    credential it built, and a reused device code credential never returns (decompiled in
    EntraRBAC, measured live there), while a new one prints a new code. A device code session whose
    tokens are still valid answers from the cached return, with no request at all.
-3. A moved authority (`$AuthorityMoved`, `:606-609`): the cloud's `AuthorityHost` differs from
+3. A moved authority (`$AuthorityMoved`, `:608-611`): the cloud's `AuthorityHost` differs from
    `$script:_OPIMLastAuthorityHost`, the authority the module last asked AzAuth for. The tracker is
    seeded with the global authority, so a session that only ever uses `Global` gains no `-Force`;
-   it is recorded inside the `try`, BEFORE either token call (`:671`), since `Get-AzToken` builds
+   it is recorded inside the `try`, BEFORE either token call (`:673`), since `Get-AzToken` builds
    the credential and THEN asks for the token, so a sovereign attempt that fails still leaves
    AzAuth's credential at the new authority; and `Disconnect-OPIM` never clears it, since the
    credential outlives the command. After a Graph sign-in in the same call the move is done
-   (`$AuthorityMoved = $false`, `:939`, inside the Graph branch and nowhere else), so the ARM
+   (`$AuthorityMoved = $false`, `:953`, inside the Graph branch and nowhere else), so the ARM
    request after it keeps `-Force` only for the first two reasons, while an ARM-only request after
    a failed sovereign attempt still has it.
 
@@ -382,9 +382,9 @@ token as a SecureString and handles the plaintext and the payload through .NET c
 (`System.Text.Json`, never `ConvertFrom-Json`), since PowerShell module logging records every value
 bound to a command parameter. `Get-OPIMTokenObjectId` reads the `oid` claim the same way. In
 `Initialize-OPIMAuth` the plaintext Graph token, `$GraphResult.Token`, is read only by the
-`NoAccessToken` check (`:664`) and by the `NetworkCredential` constructor that turns it into the
-SecureString (`:679`), and the plaintext ARM token, `$ArmResult.Token`, only by its own empty check
-(`:906`) and constructor (`:917`); neither is bound to a command parameter, and every command
+`NoAccessToken` check (`:802`) and by the `NetworkCredential` constructor that turns it into the
+SecureString (`:817`), and the plaintext ARM token, `$ArmResult.Token`, only by its own empty check
+(`:1048`) and constructor (`:1059`); neither is bound to a command parameter, and every command
 receives the SecureString. Static tests hold both rules: 'binds no plaintext token to a command' in
 `Get-OPIMTokenTenantId.Tests.ps1` and `Get-OPIMTokenObjectId.Tests.ps1`, and 'binds the plaintext
 token to no command' in `Initialize-OPIMAuth.Tests.ps1`, which first requires its walk to reach the
@@ -397,14 +397,14 @@ for each), refuses any read of `.AccessToken` (the member of the MSAL result 0.7
 the constructor's result to `.SecurePassword`, never `.Password`.
 `Initialize-OPIMAuth` compares the Graph token's `tid` -- the token's own claim, never the
 `TenantId` AzAuth reports beside it, which AzAuth can echo from the request -- with the tenant
-asked for: the GUID requested, else the session's recorded `TokenTenantId` (`:432-438`,
-`:513-521`). A token for another tenant, or one whose `tid` cannot be read, ends the function with
+asked for: the GUID requested, else the session's recorded `TokenTenantId` (`:679-685`,
+`:828-842`). A token for another tenant, or one whose `tid` cannot be read, ends the function with
 the terminating `TenantMismatch`, whose message names only the requested tenant, before the token
 reaches `Connect-MgGraph` or the auth state. A first sign-in under `organizations` or a new domain
 has nothing to compare with yet; its token's `tid` is recorded instead. The same SecureString is
 then handed to `Connect-MgGraph -AccessToken` inside a `try` whose `catch` scrubs the record first
-and rethrows it as terminating (`:530-537`), so a failed hand-off still writes no auth state. The
-Graph token's `oid` is recorded as `ObjectId` (`:551`, `:568`), the account every ARM token is then
+and rethrows it as terminating (`:888-893`), so a failed hand-off still writes no auth state. The
+Graph token's `oid` is recorded as `ObjectId` (`:860`, `:935`), the account every ARM token is then
 held to.
 
 **Device code (`-DeviceCode`).** A machine without a browser signs in with a device code instead of
@@ -413,15 +413,15 @@ the system browser. `Connect-OPIM`, `Enable-OPIMMyRole` and `Disable-OPIMMyRole`
 `Initialize-OPIMAuth`; without it nothing changes.
 
 - **The mode is remembered.** `Initialize-OPIMAuth` stores it as `DeviceCode` in
-  `$script:_OPIMAuthState` (`Initialize-OPIMAuth.ps1:400-407`, and in a new state at `:798`), and
+  `$script:_OPIMAuthState` (`Initialize-OPIMAuth.ps1:519-526`, and in a new state at `:938`), and
   every later sign-in reads it from there: the renewal at a command's start, the token-rejected
   retry and the ACRS step-up in `Invoke-OPIMGraphRequest`, and the ARM transport's refresh after a
   401, pass no `-DeviceCode` and still sign in with a code. `-DeviceCode` on a session whose token is
-  still valid starts no Graph sign-in; it only sets the mode for the next one (`:400-406`), while
+  still valid starts no Graph sign-in; it only sets the mode for the next one (`:519-525`), while
   with `-IncludeARM` Azure can still sign in, and then with a device code. `Disconnect-OPIM` clears
   the state, and the mode with it.
-- **Before the first sign-in the state holds only `DeviceCode`** (`:404`). The session match
-  (`:363-365`) and the cache check (`:420-426`) need `TenantId` and `GraphTokenExpiry`, so such a
+- **Before the first sign-in the state holds only `DeviceCode`** (`:523`). The session match
+  (`:441-443`) and the cache check (`:543-550`) need `TenantId` and `GraphTokenExpiry`, so such a
   state never counts as a cached token, and a failed first sign-in -- a declined or expired code --
   keeps the mode: the next call asks for a code again instead of opening the system browser, until
   `Disconnect-OPIM`. The token-rejected retry and the claims step-up in `Invoke-OPIMGraphRequest`
@@ -433,18 +433,18 @@ the system browser. `Connect-OPIM`, `Enable-OPIMMyRole` and `Disable-OPIMMyRole`
   `Connect-OPIM -DeviceCode` inside a job does not carry over to the window's runspace, where the
   next cmdlet would sign in with the system browser.
 - **Both sign-ins.** In device code mode the Graph and the ARM token request each pass
-  `-DeviceCode` in place of `-Interactive` (`:578`, `:841`), the ARM one with `-Tenant` set to the
+  `-DeviceCode` in place of `-Interactive` (`:704`, `:983`), the ARM one with `-Tenant` set to the
   tenant of the session's Graph token, and each passes `-Force` (A17; see **The AzAuth credential
   and `-Force`** above), so every sign-in shows a new code. A session in device code mode NEVER
   falls back to the system browser, which a machine without one could not open. A failed or expired
   code is the terminating `DeviceCodeAuthFailed` for Microsoft Graph and `AzureConnectFailed` for
-  Azure, each with AzAuth's message and no inner exception (`:636-652`, `:875-896`); a result
+  Azure, each with AzAuth's message and no inner exception (`:768-792`, `:1017-1038`); a result
   without a token is `NoAccessToken` or `AzureConnectFailed`. An ACRS step-up in device code mode is
   one Graph `Get-AzToken -DeviceCode -Claim <json> -Force`, never a browser and never an ARM
   request.
 - **The instruction goes to the Information stream.** AzAuth writes its sign-in instruction, with
   the code and the address, as a WARNING. `Invoke-OPIMAzTokenCall`, the function nested in
-  `Initialize-OPIMAuth` (`:243-256`), calls `Get-AzToken` in device code mode with
+  `Initialize-OPIMAuth` (`:291-304`), calls `Get-AzToken` in device code mode with
   `-WarningAction Continue 3>&1` and writes each warning's message with
   `Write-Information -Tags 'OPIMDeviceCode' -InformationAction Continue` while `Get-AzToken` still
   waits, so the Graph code and then the Azure code reach the Information stream with the same tag
@@ -587,22 +587,22 @@ not authorised for Azure Resource Manager, so `-IncludeARM` acquires an ARM toke
 `Get-AzToken -Resource <ArmHost of the session's cloud> -Tenant <TokenTenantId>` -- the resource is
 `https://management.azure.com` for `Global`, the table's host for the other clouds (see **Clouds**):
 with `-Interactive` (a browser; AzAuth's WAM broker, `-Broker`, is never asked for), or with
-`-DeviceCode` in device code mode (`Initialize-OPIMAuth.ps1:814-961`). It runs after Graph, cached
+`-DeviceCode` in device code mode (`Initialize-OPIMAuth.ps1:956-1103`). It runs after Graph, cached
 or not, since it needs the session's tenant: the `tid` of the Graph token (`TokenTenantId`), always
 a GUID, also for a session pinned by domain or first signed in under `organizations`. A state
 without one is refused with `TenantMismatch` rather than signed in to Azure without a tenant
-(`:819-825`). A state that records no `ObjectId` is refused with `AccountMismatch -Unreadable`
-before `Get-AzToken` is called (`:826-833`): no ARM token could be kept for it, so AzAuth shows no
+(`:961-967`). A state that records no `ObjectId` is refused with `AccountMismatch -Unreadable`
+before `Get-AzToken` is called (`:968-975`): no ARM token could be kept for it, so AzAuth shows no
 sign-in. The session's ARM token is reused without a call only when the state is a dictionary that
 records the Graph token's tenant and account, no `-ForceRefresh` was given, and the ARM token was
 issued for that tenant and that account (`ArmTokenTenantId`, `ArmTokenObjectId`), for the resource
 of the session's cloud (`ArmResourceUrl`), and has more than 5 minutes left: one predicate, the
-nested `Test-OPIMArmReuse` (`:460-470`), read for the cached return (`:471`) and again in the ARM
-step on the state a Graph sign-in left (`:837`), so the two cannot drift apart. `Get-AzToken` waits
-up to 900 seconds for the sign-in (`TimeoutSeconds`, `:840`), as long as a device code lives, as the
+nested `Test-OPIMArmReuse` (`:575-585`), read for the cached return (`:586`) and again in the ARM
+step on the state a Graph sign-in left (`:979`), so the two cannot drift apart. `Get-AzToken` waits
+up to 900 seconds for the sign-in (`TimeoutSeconds`, `:982`), as long as a device code lives, as the
 Graph sign-in does; AzAuth's own default is 120. It passes `-Force` under the three reasons of
-**The AzAuth credential and `-Force`** above (`:844`). Every new ARM token is checked before it is
-kept (A3, OPIM-47; `:921-950`): its `tid` must be the session's tenant -- `TenantMismatch`
+**The AzAuth credential and `-Force`** above (`:986`). Every new ARM token is checked before it is
+kept (A3, OPIM-47; `:1063-1092`): its `tid` must be the session's tenant -- `TenantMismatch`
 (`New-OPIMTenantMismatchError -Source Azure`) otherwise, with `-Unreadable` when it cannot be read
 -- and its `oid` the Graph token's `ObjectId` -- `AccountMismatch` (`New-OPIMAccountMismatchError`)
 otherwise, with `-Unreadable` when it cannot be read. Each refusal is terminating, names only the
@@ -610,10 +610,10 @@ session tenant and stores nothing of the token, and it also sets the state's fiv
 `$null`: AzAuth's credential has just answered for another tenant or account, so no earlier ARM
 token outlives the refusal and the next `-IncludeARM` asks AzAuth again. Only then is the token
 kept, as a SecureString in the auth state and never on disk, with its expiry, tenant, account and
-resource (`:952-956`). A new Graph token keeps the ARM token only when it is for the same `tid`,
+resource (`:1094-1098`). A new Graph token keeps the ARM token only when it is for the same `tid`,
 `oid` and cloud; otherwise the ARM token is dropped, never carried, and the next `-IncludeARM` signs
-in again (`:780-805`). A failed `Get-AzToken`, or one that returns no token, is the terminating
-`AzureConnectFailed` (`:875-915`), which keeps AzAuth's message but
+in again (`:920-946`). A failed `Get-AzToken`, or one that returns no token, is the terminating
+`AzureConnectFailed` (`:1017-1057`), which keeps AzAuth's message but
 neither its exception nor its record (its target object is the session tenant); when `Get-AzToken`
 cannot be found at all (a `CommandNotFoundException`), its message says instead that AzAuth is not
 installed or could not be loaded and that AzAuth 2.11.0 needs PowerShell 7.4 or later. It ends
@@ -628,9 +628,9 @@ read by the cache check and the transports' access gate), `ClientId` (the client
 was issued to, the built-in one when none was asked for; never a secret),
 `GraphSessionFingerprint`, and for
 Azure `ArmToken`, `ArmTokenExpiry`, `ArmTokenTenantId`, `ArmTokenObjectId` and `ArmResourceUrl`
-(`Initialize-OPIMAuth.ps1:916-933`, filled at `:1080-1084`) -- no Graph token, and the ARM token
+(`Initialize-OPIMAuth.ps1:930-947`, filled at `:1094-1098`) -- no Graph token, and the ARM token
 only as a SecureString (A6) -- except that before the first Graph sign-in it holds `DeviceCode`
-alone, when `-DeviceCode` was given (`:517-523`). `AuthorityTenant`, the tenant 0.7.0's MSAL application
+alone, when `-DeviceCode` was given (`:519-525`). `AuthorityTenant`, the tenant 0.7.0's MSAL application
 was built for, is gone with that application. `TenantId` is
 the label the session is pinned to: as requested, or the token's `tid` after a first sign-in under
 `organizations`. `TokenTenantId` is the `tid` of the current Graph token, `ObjectId` its `oid`,
@@ -830,8 +830,8 @@ where a next link's skip token would sit.
 |---|---|
 | `Private/Invoke-OPIMGraphRequest.ps1:499, 608, 647` | `Invoke-MgGraphRequest` -- the Graph wrapper itself |
 | `Private/Get-OPIMCurrentTenantInfo.ps1:72` | `Invoke-MgGraphRequest` for `v1.0/organization` (tenant display name) |
-| `Private/Initialize-OPIMAuth.ps1:751` | `Connect-MgGraph -AccessToken` (with `-Environment` off `Global`) |
-| `Private/Initialize-OPIMAuth.ps1:245, 247` | AzAuth's `Get-AzToken`, in the nested `Invoke-OPIMAzTokenCall`, for both sign-ins (the Graph one called at `:629`, the ARM one at `:876`; `:211` in device code mode) |
+| `Private/Initialize-OPIMAuth.ps1:889` | `Connect-MgGraph -AccessToken` (with `-Environment` off `Global`) |
+| `Private/Initialize-OPIMAuth.ps1:293, 295` | AzAuth's `Get-AzToken`, in the nested `Invoke-OPIMAzTokenCall`, for both sign-ins (`:295` in device code mode; the Graph one called at `:767`, the ARM one at `:1018`, the silent renewal of either at `:353`) |
 | `Private/Invoke-OPIMArmRequest.ps1:226` | `Invoke-WebRequest` -- the ARM transport itself |
 | `Public/Disconnect-OPIM.ps1:44` | `Disconnect-MgGraph` |
 
