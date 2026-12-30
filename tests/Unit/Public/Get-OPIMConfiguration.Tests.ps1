@@ -152,10 +152,10 @@ Describe 'Get-OPIMConfiguration' {
             ($Result | Where-Object TenantAlias -EQ 'blank').Environment | Should -BeExactly 'Global'
         }
 
-        It 'puts Environment right after TenantId in the object' {
+        It 'puts Environment right after TenantId in the object, followed by ClientId' {
             $Result = Get-OPIMConfiguration -TenantMapPath 'TestDrive:\TenantMap.psd1' | Select-Object -First 1
             # The count properties after them are the ScriptProperty members of the Types file.
-            (@($Result.PSObject.Properties.Name | Select-Object -First 6) -join ',') | Should -BeExactly 'TenantAlias,TenantId,Environment,DirectoryRoles,EntraIDGroups,AzureRoles'
+            (@($Result.PSObject.Properties.Name | Select-Object -First 7) -join ',') | Should -BeExactly 'TenantAlias,TenantId,Environment,ClientId,DirectoryRoles,EntraIDGroups,AzureRoles'
         }
 
         It 'tags the object with Omnicit.PIM.TenantConfiguration' {
@@ -177,7 +177,7 @@ Describe 'Get-OPIMConfiguration' {
             @($Result).Count | Should -Be 1
             $Result.Environment | Should -BeExactly $Expected
             # The count properties after them are the ScriptProperty members of the Types file.
-            (@($Result.PSObject.Properties.Name | Select-Object -First 6) -join ',') | Should -BeExactly 'TenantAlias,TenantId,Environment,DirectoryRoles,EntraIDGroups,AzureRoles'
+            (@($Result.PSObject.Properties.Name | Select-Object -First 7) -join ',') | Should -BeExactly 'TenantAlias,TenantId,Environment,ClientId,DirectoryRoles,EntraIDGroups,AzureRoles'
         }
 
         It 'shows the cloud in the table view of Omnicit.PIM.TenantConfiguration' {
@@ -202,9 +202,63 @@ Describe 'Get-OPIMConfiguration' {
             $Headers.Count | Should -Be $Items.Count
         }
 
-        It 'lists the columns in order, with Environment after TenantId' {
+        It 'lists the columns in order, with Environment after TenantId and no ClientId column' {
+            # ClientId is a property of the object only: a column would push the table past a 120-column
+            # console for every user, also those who store no client id.
             $Items = @($script:View.TableControl.TableRowEntries.TableRowEntry.TableColumnItems.TableColumnItem)
             (($Items | ForEach-Object { $_.PropertyName }) -join ',') | Should -BeExactly 'TenantAlias,TenantId,Environment,DirectoryRoleCount,EntraIDGroupCount,AzureRoleCount'
+        }
+    }
+
+    Context 'When the tenant map stores client ids' {
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            Mock -ModuleName Omnicit.PIM Test-Path { return $true }
+            Mock -ModuleName Omnicit.PIM Import-PowerShellDataFile {
+                return @{
+                    own      = @{ TenantId = '00000000-0000-0000-0000-000000000001'; ClientId = '11111111-2222-3333-4444-555555555555' }
+                    upper    = @{ TenantId = '00000000-0000-0000-0000-000000000002'; ClientId = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE' }
+                    broken   = @{ TenantId = '00000000-0000-0000-0000-000000000003'; ClientId = 'not-a-guid' }
+                    none     = @{ TenantId = '00000000-0000-0000-0000-000000000004' }
+                    blank    = @{ TenantId = '00000000-0000-0000-0000-000000000005'; ClientId = '  ' }
+                    oldstyle = '00000000-0000-0000-0000-000000000006'
+                }
+            }
+        }
+
+        It 'returns the stored client id as written for <Alias>' -ForEach @(
+            @{ Alias = 'own'; Expected = '11111111-2222-3333-4444-555555555555' }
+            @{ Alias = 'upper'; Expected = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE' }
+            @{ Alias = 'broken'; Expected = 'not-a-guid' }
+        ) {
+            $All = Get-OPIMConfiguration -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            ($All | Where-Object TenantAlias -EQ $Alias).ClientId | Should -BeExactly $Expected
+            (Get-OPIMConfiguration -TenantAlias $Alias -TenantMapPath 'TestDrive:\TenantMap.psd1').ClientId | Should -BeExactly $Expected
+        }
+
+        It 'returns $null as ClientId for <Alias>' -ForEach @(
+            @{ Alias = 'none' }
+            @{ Alias = 'blank' }
+            @{ Alias = 'oldstyle' }
+        ) {
+            $All = Get-OPIMConfiguration -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            $null -eq ($All | Where-Object TenantAlias -EQ $Alias).ClientId | Should -BeTrue
+            $null -eq (Get-OPIMConfiguration -TenantAlias $Alias -TenantMapPath 'TestDrive:\TenantMap.psd1').ClientId | Should -BeTrue
+        }
+
+        It 'adds no ClientId column to the table view, which keeps all its columns at 120 characters' {
+            $Text = Get-OPIMConfiguration -TenantMapPath 'TestDrive:\TenantMap.psd1' | Where-Object TenantAlias -In 'own', 'none' | Out-String -Width 120
+            $Header = ($Text -split '\r?\n' | Where-Object { $_ -match 'TenantAlias' } | Select-Object -First 1)
+            $Header | Should -Match '^TenantAlias\s+TenantId\s+Environment\s+DirectoryRoleCount\s+EntraIDGroupCount\s+AzureRoleCount\s*$'
+            $Header | Should -Not -Match 'ClientId'
+            $Text | Should -Not -Match '11111111-2222-3333-4444-555555555555'
+        }
+
+        It 'still shows the ClientId property through Format-List and Select-Object' {
+            $Own = Get-OPIMConfiguration -TenantAlias 'own' -TenantMapPath 'TestDrive:\TenantMap.psd1'
+            ($Own | Format-List | Out-String -Width 200) | Should -Match 'ClientId\s+:\s+11111111-2222-3333-4444-555555555555'
+            ($Own | Select-Object -ExpandProperty ClientId) | Should -BeExactly '11111111-2222-3333-4444-555555555555'
+            ($Own | Select-Object TenantAlias, ClientId | Out-String -Width 200) | Should -Match 'own\s+11111111-2222-3333-4444-555555555555'
         }
     }
 

@@ -1424,6 +1424,49 @@ Describe 'Enable-OPIMAzureRole' {
         }
     }
 
+    Context 'When the session was signed in read-only' {
+        # End to end through the REAL ARM transport: the PUT is handed on to Invoke-OPIMArmRequest
+        # itself, invoked through its own FunctionInfo so the mock does not call itself. On a state
+        # whose Access is Read the transport's access gate refuses the PUT before any token is read or
+        # anything is sent (the tripwire would record a send and fail the file) and throws
+        # ReadOnlySession; the cmdlet's catch writes it as itself -- ConvertTo-PolicyValidationError
+        # leaves it alone -- and goes on to the next role.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            $RoleA = New-AzurePost -Name 'elig-001' -DefinitionId '/providers/Microsoft.Authorization/roleDefinitions/role-def-001' `
+                -RoleName 'Contributor' -ScopeId '/subscriptions/sub-001' -ScopeName 'My Subscription'
+            $RoleB = New-AzurePost -Name 'elig-002' -DefinitionId '/providers/Microsoft.Authorization/roleDefinitions/role-def-002' `
+                -RoleName 'Owner' -ScopeId '/subscriptions/sub-002' -ScopeName 'Dev Subscription'
+            Mock -ModuleName Omnicit.PIM Resolve-OPIMSchedule { if ($Name -like '*elig-001*') { $RoleA } else { $RoleB } }
+            $RealArmTransport = & (Get-Module Omnicit.PIM) { Get-Command -Name Invoke-OPIMArmRequest -CommandType Function }
+            Mock -ModuleName Omnicit.PIM Invoke-OPIMArmRequest { & $RealArmTransport @PesterBoundParameters } -ParameterFilter { $Method -eq 'PUT' }
+            InModuleScope Omnicit.PIM { $script:_OPIMAuthState = @{ ObjectId = 'principal-001'; Access = 'Read' } }
+        }
+        AfterAll {
+            InModuleScope Omnicit.PIM { $script:_OPIMAuthState = @{ ObjectId = 'principal-001' } }
+        }
+
+        It 'writes the activation on a read-only session as a non-terminating ReadOnlySession error and the next item still runs' {
+            # Not vacuous: the PUT reaches the real transport, not the Describe's answer.
+            $RealArmTransport.Definition | Should -Match 'function Invoke-OPIMArmSingle'
+            $Result = Enable-OPIMAzureRole -RoleName 'Contributor (elig-001)', 'Owner (elig-002)' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Result | Should -BeNullOrEmpty
+            $Refused = @($Errs | Where-Object { $_.FullyQualifiedErrorId -ceq 'ReadOnlySession,Enable-OPIMAzureRole' })
+            $Refused.Count | Should -Be 2 -Because 'each role is refused on its own, so the second still runs after the first'
+            foreach ($Record in $Refused) {
+                $Record.CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::PermissionDenied)
+                $Record.TargetObject | Should -BeExactly 'PUT'
+                $Record.Exception.Message | Should -BeExactly ('The session was signed in read-only, so the module does not send this PUT request. ' +
+                    'Run Connect-OPIM to sign in with write permissions.')
+            }
+            @($Errs | Where-Object FullyQualifiedErrorId -Like 'RoleAssignmentRequestPolicyValidationFailed*').Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMArmRequest -Times 2 -Exactly -Scope It -ParameterFilter { $Method -eq 'PUT' }
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMArmRequest -Times 1 -Exactly -Scope It -ParameterFilter { $Path -like '/subscriptions/sub-001/*' }
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-OPIMArmRequest -Times 1 -Exactly -Scope It -ParameterFilter { $Path -like '/subscriptions/sub-002/*' }
+            Should -Invoke -ModuleName Omnicit.PIM Get-OPIMArmRefusal -Times 0 -Scope It
+        }
+    }
+
     Context 'When the display name matches the role at more than one scope' {
         # The real resolver runs; only the listing and the transport are mocked.
         BeforeAll {

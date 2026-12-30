@@ -13,9 +13,10 @@ function Initialize-OPIMAuth {
     or showing any sign-in prompt.
 
     Microsoft Graph is signed in to through AzAuth's Get-AzToken, as Omnicit.EntraRBAC does (decision
-    A16): one request for the Graph resource of the session's cloud, with the module's fixed scope list
-    and the Microsoft Graph Command Line Tools public client (no app registration), interactively in
-    the system browser or, in device code mode, with a device code. A claims challenge is passed on as
+    A16): one request for the Graph resource of the session's cloud, with the scope list of the
+    session's access mode (Get-OPIMGraphScopeSet owns the lists) and the Microsoft Graph Command Line
+    Tools public client (no app registration) or the own client id given with -ClientId, interactively
+    in the system browser or, in device code mode, with a device code. A claims challenge is passed on as
     -Claim, so an ACRS step-up happens in the same single sign-in. The token is then handed to
     Connect-MgGraph as a SecureString. The module builds no MSAL client of its own and reflects into
     no MSAL assembly. A renewal near the token's expiry, the token-rejected retry (-ForceRefresh) and
@@ -165,6 +166,19 @@ function Initialize-OPIMAuth {
     Connect-MgGraph -Environment, named by the cloud table's GraphEnvironment. The Global cloud passes
     no -Environment to Connect-MgGraph at all, so the call stays the one the module always made.
 
+    The access mode (-Access, 'Read' or 'ReadWrite') and the client (-ClientId) follow the tenant as
+    the cloud does: a call that names neither keeps the session's when it names the session's tenant,
+    by label or by the GUID of its Graph token, or no tenant at all; any other call -- another tenant, a
+    first sign-in, a sign-in after Disconnect-OPIM -- is 'ReadWrite' with the built-in client. Both
+    join the cache check: a call for another mode or another client than the cached session's signs in
+    again, and a state without Access or ClientId never answers from the cache. The new session records
+    them as Access and ClientId in the auth state. A change of client passes -Force to the Microsoft
+    Graph token request, so AzAuth builds a new credential, and is never renewed silently. A client id
+    that is not a GUID, and an own client id with no tenant to sign in to ('organizations'), are refused
+    with a terminating InvalidArgument error before any token request; the calling command stays
+    latched as for every refusal. The Azure Resource Manager token request names no client id and asks
+    for the same token whatever the mode.
+
     .PARAMETER TenantId
     The Entra ID tenant GUID or domain. When omitted or empty, the session keeps the tenant it is
     signed in to. Only before the first sign-in is 'organizations' used (the home tenant of the
@@ -207,6 +221,34 @@ function Initialize-OPIMAuth {
     cloud other than the session's is a new sign-in, also for the same tenant. The cloud signed in
     to is recorded as Environment in the auth state.
 
+    .PARAMETER Access
+    The access mode of the session: 'Read' or 'ReadWrite'. The Microsoft Graph sign-in, with the
+    built-in Microsoft Graph Command Line Tools application or an own -ClientId, requests the read
+    permission set for 'Read' and the read and write set for 'ReadWrite' (Get-OPIMGraphScopeSet owns
+    both lists). The Azure Resource Manager sign-in requests the same token whatever the mode, since its
+    permissions cannot be narrowed per request: for it, and for a Microsoft Graph token that carries
+    write permissions consented earlier, the mode is enforced by the module's transports, which send
+    no write request on a session that is not 'ReadWrite'. The mode is recorded in the auth state
+    (Access). When omitted, the mode of the session is kept for a call that names the session's tenant
+    or none, and is 'ReadWrite' otherwise: a first sign-in, another tenant, or after Disconnect-OPIM.
+    Only Connect-OPIM passes it. A request for another mode than the cached session's signs in again.
+
+    .PARAMETER ClientId
+    The application (client) ID, a GUID, of an own app registration to sign in to Microsoft Graph as,
+    instead of the built-in Microsoft Graph Command Line Tools application
+    (14d82eec-204b-4c2f-b7e8-296a70dab67e). With an own client the 'ReadWrite' mode requests read
+    permissions on eligibilities, which the module only lists, and read and write permissions on
+    assignments. A value that is not a GUID is refused with a terminating InvalidArgument error
+    before any sign-in; a value that is empty or only white space names no client. An own client id needs a tenant: a customer's
+    app registration is normally single-tenant and is refused at the 'organizations' endpoint, so a
+    call with an own client id and no tenant (no -TenantId and no session) is refused the same way.
+    The client is recorded in the auth state (ClientId). When omitted, the session's client is kept for
+    a call that names the session's tenant or none, and the built-in client is used otherwise. A
+    request for another client than the cached session's signs in again with -Force, never silently.
+    The Azure Resource Manager sign-in names no client id, whatever this is. A device code token
+    request with an own client writes one warning first: AzAuth asks for the device code without
+    naming the tenant, so a single-tenant app waits until Ctrl+C (measured with AzAuth 2.11.0).
+
     .EXAMPLE
     Initialize-OPIMAuth -TenantId 'contoso.onmicrosoft.com'
 
@@ -221,6 +263,9 @@ function Initialize-OPIMAuth {
 
     .EXAMPLE
     Initialize-OPIMAuth -TenantId $TenantId -Environment USGov
+
+    .EXAMPLE
+    Initialize-OPIMAuth -TenantId $TenantId -Access Read -ClientId $AppId
     #>
     [CmdletBinding()]
     param(
@@ -230,7 +275,10 @@ function Initialize-OPIMAuth {
         [switch]$ForceRefresh,
         [switch]$DeviceCode,
         [ValidateSet('Global', 'USGov', 'USGovDoD', 'China')]
-        [string]$Environment
+        [string]$Environment,
+        [ValidateSet('Read', 'ReadWrite')]
+        [string]$Access,
+        [string]$ClientId
     )
 
     # AzAuth (A6, A16), ported from Omnicit.EntraRBAC Invoke-AzTokenCall, for the Microsoft Graph and
@@ -345,6 +393,36 @@ function Initialize-OPIMAuth {
     # refresh after a 401.
     $SignInCaller = Lock-OPIMSignIn
 
+    # -- Client id ---------------------------------------------------------------
+    # Microsoft Graph Command Line Tools: the first-party public client the module has always signed in
+    # to Microsoft Graph as (A16, the template's default client), with no app registration. The one
+    # place the default is named: the effective client, the own-client scope list and the refusal below
+    # all compare with this variable.
+    [string]$DefaultGraphClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
+    # SEC: an own client id is never ignored or guessed at. A value that is not a GUID is refused before
+    # any token request, as an InvalidArgument with no error id (the module's validation errors), and
+    # the calling command stays latched like every refusal in this function. A value that is empty or
+    # only white space names no client, as an empty -TenantId names no tenant. A GUID is kept in its
+    # canonical form ('D', lower case), so every comparison below -- the cache, the change of client,
+    # the silent-renewal tracker and the built-in client itself -- is one of equal strings whatever
+    # letter case the caller wrote.
+    [string]$RequestedClientId = ''
+    if (-not [string]::IsNullOrWhiteSpace($ClientId)) {
+        $ParsedClientId = [guid]::Empty
+        if (-not [guid]::TryParse($ClientId, [ref]$ParsedClientId)) {
+            Write-CmdletError `
+                -Message ([System.ArgumentException]::new(
+                    "The client id '$ClientId' is not a GUID. -ClientId takes the application (client) ID of an app " +
+                    'registration, for example 00000000-0000-0000-0000-000000000000. Nothing was signed in.')) `
+                -Category InvalidArgument `
+                -TargetObject $ClientId `
+                -Cmdlet $PSCmdlet `
+                -Terminating
+            return
+        }
+        $RequestedClientId = $ParsedClientId.ToString('D')
+    }
+
     # OPIM-07: a call that names no tenant keeps the session's tenant -- never 'organizations' once the
     # module holds one. 'organizations' is only the very first sign-in's authority.
     [string]$EffectiveTenant = if ($TenantId) {
@@ -389,6 +467,47 @@ function Initialize-OPIMAuth {
     # The same tenant AND the same cloud: another cloud is another session, so a switch signs in again.
     [bool]$SessionMatches = $SessionTenantMatches -and $StateEnvironment -eq $EffectiveEnvironment
 
+    # -- Access mode and client ----------------------------------------------------
+    # Both follow the cloud's rule: a property of the session the request continues, so a call for the
+    # session's tenant that names none keeps the session's, and a call for another tenant, a first
+    # sign-in and a sign-in after Disconnect-OPIM inherit nothing. The mode is then 'ReadWrite' -- the
+    # mode every cmdlet's own first sign-in has always had; only Connect-OPIM asks for 'Read' -- and the
+    # client the built-in one. A state without Access or ClientId (written by an earlier build in the
+    # same process) has nothing to keep, and its cache check below is a miss. ValidateSet takes any
+    # letter case, so the mode is written in its canonical case: the state, and the transports' access
+    # gate, compare it case-sensitively.
+    [string]$EffectiveAccess = if ($Access) {
+        if ($Access -eq 'Read') { 'Read' } else { 'ReadWrite' }
+    } elseif ($SessionTenantMatches -and $script:_OPIMAuthState.Access) {
+        [string]$script:_OPIMAuthState.Access
+    } else {
+        'ReadWrite'
+    }
+    [string]$EffectiveClientId = if ($RequestedClientId) {
+        $RequestedClientId
+    } elseif ($SessionTenantMatches -and $script:_OPIMAuthState.ClientId) {
+        [string]$script:_OPIMAuthState.ClientId
+    } else {
+        $DefaultGraphClientId
+    }
+    # SEC: an own client id needs a tenant. A customer's app registration is normally single-tenant,
+    # and Entra refuses it at the 'organizations' endpoint (AADSTS50194) only after the user has been
+    # sent to the browser or given a device code. Refused here instead, before the cached return and
+    # every token request, as an InvalidArgument with no error id; the calling command stays latched
+    # like every refusal in this function. Only an explicit -ClientId can reach it: a session's client
+    # is kept only for the session's tenant, which is never 'organizations'.
+    if ($EffectiveClientId -ne $DefaultGraphClientId -and $EffectiveTenant -eq 'organizations') {
+        Write-CmdletError `
+            -Message ([System.ArgumentException]::new(
+                "An own client id (-ClientId) needs a tenant: a customer's app registration is normally single-tenant " +
+                "and is refused at the 'organizations' endpoint. Add -TenantId or -TenantAlias. Nothing was signed in.")) `
+            -Category InvalidArgument `
+            -TargetObject $EffectiveClientId `
+            -Cmdlet $PSCmdlet `
+            -Terminating
+        return
+    }
+
     # -- Sign-in mode ------------------------------------------------------------
     # -DeviceCode is remembered in the auth state, so every later sign-in in the session uses it:
     # the renewal, the token-rejected retry and the ACRS step-up in Invoke-OPIMGraphRequest pass no
@@ -417,10 +536,15 @@ function Initialize-OPIMAuth {
     # Graph: cached token is valid for at least 5 more minutes, same tenant, no new claims
     # challenge, and the SDK session is still the module's own. OPIM-09: only the module's own
     # session counts -- a live Graph context the module did not make is never adopted as one.
+    # The mode and the client are each their own term: a session signed in read-only never answers a
+    # request for read and write (nor the other way round), and a token issued to one client never
+    # answers for another. A state without either key matches nothing.
     $FiveMinutesFromNow = [DateTime]::UtcNow.AddMinutes(5)
     [bool]$GraphCached = $GraphSession -ne 'Absent' -and
                          $GraphSession -ne 'Changed' -and
                          $SessionMatches -and
+                         $script:_OPIMAuthState.Access -ceq $EffectiveAccess -and
+                         $script:_OPIMAuthState.ClientId -eq $EffectiveClientId -and
                          -not $ClaimsChallenge -and
                          -not $ForceRefresh -and
                          $script:_OPIMAuthState.GraphTokenExpiry -gt $FiveMinutesFromNow
@@ -436,18 +560,9 @@ function Initialize-OPIMAuth {
     }
 
     # -- Microsoft Graph sign-in (A16) --------------------------------------------
-    # Microsoft Graph Command Line Tools: the first-party public client the module has always signed in
-    # to Microsoft Graph as (A16, the template's default client). No app registration.
-    [string]$GraphClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
-    # All PIM surfaces in one prompt.
-    [string[]]$GraphScopes = @(
-        'RoleEligibilitySchedule.ReadWrite.Directory'
-        'RoleAssignmentSchedule.ReadWrite.Directory'
-        'PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup'
-        'PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup'
-        'AdministrativeUnit.Read.All'
-        'User.Read'
-    )
+    # All PIM surfaces in one prompt, read from the single owner of the scope lists: the list of the
+    # session's mode, and for an own client the narrower read and write list.
+    [string[]]$GraphScopes = Get-OPIMGraphScopeSet -Access $EffectiveAccess -OwnClient:($EffectiveClientId -ne $DefaultGraphClientId)
     # The Graph token audience of the session's cloud, with its trailing slash, as the table keeps it.
     [string]$GraphResource = $Endpoint.GraphResource
     [string]$EffectiveAuthorityHost = $Endpoint.AuthorityHost
@@ -494,6 +609,17 @@ function Initialize-OPIMAuth {
         $script:_OPIMLastAuthorityHost = (Get-OPIMCloudEndpoint -Environment 'Global').AuthorityHost
     }
     [bool]$AuthorityMoved = $EffectiveAuthorityHost -ne $script:_OPIMLastAuthorityHost
+    # SEC: a change of client rebuilds the credential. AzAuth reuses its process-wide credential only
+    # for the same client id (found offline in EntraRBAC), and -Force makes that certain, not inferred:
+    # no credential built for one client answers a request for another. True when the state records a
+    # client and it is not the one this request passes -- an own -ClientId on a built-in session, the
+    # other way round, or a call for another tenant after an own-client session. Its own term (R8), and
+    # because it sets -Force, a changed client never takes the silent renewal below, which needs no
+    # -Force (and whose tracker names the old client besides). The Microsoft Graph request only: the
+    # Azure request names no client.
+    [bool]$ClientChanged = $null -ne $script:_OPIMAuthState -and
+        [bool]$script:_OPIMAuthState.ClientId -and
+        [string]$script:_OPIMAuthState.ClientId -ne $EffectiveClientId
 
     # SEC (EntraRBAC BL-100): -NonInteractive declares that nobody can answer a prompt, so a sign-in in
     # the system browser is not started in such a host (a policy; whether a browser could be completed
@@ -563,11 +689,11 @@ function Initialize-OPIMAuth {
             # TimeoutSeconds: AzAuth stops waiting for the sign-in after 120 seconds by default, much
             # less than a device code lives (15 minutes), so the sign-in waits as long as the code can
             # be used (R5). 'organizations' names no tenant: AzAuth then signs in the account's home
-            # tenant.
+            # tenant. The client is the effective one: the built-in client, or the own client id.
             $GraphTokenParams = @{
                 Resource       = $GraphResource
                 Scope          = $GraphScopes
-                ClientId       = $GraphClientId
+                ClientId       = $EffectiveClientId
                 TimeoutSeconds = 900
                 ErrorAction    = 'Stop'
             }
@@ -577,7 +703,7 @@ function Initialize-OPIMAuth {
             # no browser to open.
             if ($UseDeviceCode) { $GraphTokenParams.DeviceCode = $true } else { $GraphTokenParams.Interactive = $true }
             # ORed, not overwritten: each reason is its own term (R8).
-            if ($ForceRefresh -or $DeviceCodeForced -or $AuthorityMoved) { $GraphTokenParams.Force = $true }
+            if ($ForceRefresh -or $DeviceCodeForced -or $AuthorityMoved -or $ClientChanged) { $GraphTokenParams.Force = $true }
 
             # SEC (EntraRBAC A22, BL-115): renew a system-browser session without a prompt where AzAuth
             # can answer from the interactive credential it holds; see Invoke-OPIMSilentRenewal for the
@@ -590,8 +716,8 @@ function Initialize-OPIMAuth {
             #     and cloud ($SessionMatches); a first sign-in has nothing to renew and no account to
             #     compare a token with.
             #   - no claims challenge: an ACRS step-up needs the user to answer the challenge.
-            #   - no -Force (-ForceRefresh, a device code, a moved authority): -Force clears the
-            #     credential AzAuth holds, which the silent request depends on.
+            #   - no -Force (-ForceRefresh, a device code, a moved authority, a changed client): -Force
+            #     clears the credential AzAuth holds, which the silent request depends on.
             #   - the tracker names the client id and the tenant the interactive request below would
             #     pass, compared ordinally: a credential another request built (the Azure one, another
             #     tenant) is not the one this request would use.
@@ -625,6 +751,18 @@ function Initialize-OPIMAuth {
                 # the system browser returned. A request that throws leaves it cleared, so the next
                 # renewal is interactive.
                 $script:_OPIMInteractiveCredential = $null
+                # Measured live (AzAuth 2.11.0, Azure.Identity 1.21.0): AzAuth asks for the device code at
+                # 'organizations' whatever -Tenant says, Entra answers AADSTS50059 for a single-tenant app,
+                # and Get-AzToken then waits until Ctrl+C (-TimeoutSeconds does not end it). The module
+                # cannot name the tenant without a persistent AzAuth cache (SECURITY 5), so it warns once
+                # per device code request with an own client. The silent path above never sends a device
+                # code, and the ARM request names no client id.
+                if ($UseDeviceCode -and $EffectiveClientId -ne $DefaultGraphClientId) {
+                    Write-Warning ('A device code sign-in with your own app registration works only when the app accepts accounts ' +
+                        'in any organizational directory (multitenant). AzAuth asks for the device code without naming the ' +
+                        'tenant, so for a single-tenant app the sign-in waits until you press Ctrl+C. Sign in without ' +
+                        '-DeviceCode to use a single-tenant app.')
+                }
                 try {
                     $GraphResult = Invoke-OPIMAzTokenCall -TokenParameter $GraphTokenParams -DeviceCodeFlow:$UseDeviceCode
                 } catch {
@@ -712,8 +850,8 @@ function Initialize-OPIMAuth {
             # asked included -- would activate and deactivate as that account under the session the
             # user began. A continuation is a new Graph token issued for the tenant the session's Graph
             # token was (both tids, so a domain against its tenant ID, or any label after a first
-            # sign-in under 'organizations', counts) in the session's cloud; the client is always the
-            # same and the sign-in mode is the session's. Switching account is Disconnect-OPIM's. Both
+            # sign-in under 'organizations', counts) in the session's cloud, whatever the client or the
+            # access mode, and the sign-in mode is the session's. Switching account is Disconnect-OPIM's. Both
             # oids must be GUIDs: a token without one, on either side, proves nothing and never refuses.
             # Placed after the tenant check and before Connect-MgGraph: the token is not used, and the
             # state, the Graph SDK session and the cached ARM token stay as they were. Each term on its
@@ -764,7 +902,9 @@ function Initialize-OPIMAuth {
             # GraphSessionFingerprint is the Graph SDK session the module connected (it holds no token).
             # ObjectId is the oid of the Graph token, the account every ARM token must be issued to. The
             # state holds no Graph token, and the ARM token only as a SecureString (A6), with its expiry,
-            # tenant, account and resource.
+            # tenant, account and resource. Access is the session's mode ('Read' or 'ReadWrite'), read by
+            # the cache check above and the transports' access gate; ClientId is the client the Graph
+            # token was issued to (the built-in one when none was asked for), never a secret.
             # A3: the Graph token's own object id ($GraphObjectId, read by the account check above),
             # compared with every ARM token's oid. SEC (EntraRBAC BL-119, D2): a continuation whose new
             # token carries no readable oid never replaces the session's account -- it is carried over,
@@ -796,6 +936,8 @@ function Initialize-OPIMAuth {
                 GraphTokenExpiry        = $GraphTokenExpiry
                 ClaimsSatisfied         = [bool]$ClaimsChallenge
                 DeviceCode              = $UseDeviceCode
+                Access                  = $EffectiveAccess
+                ClientId                = $EffectiveClientId
                 GraphSessionFingerprint = $GraphSessionFingerprint
                 ArmToken                = if ($KeepArmToken) { $PreviousState['ArmToken'] } else { $null }
                 ArmTokenExpiry          = if ($KeepArmToken) { $PreviousState['ArmTokenExpiry'] } else { $null }

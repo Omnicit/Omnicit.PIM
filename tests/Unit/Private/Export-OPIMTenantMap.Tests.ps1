@@ -173,6 +173,71 @@ Describe 'Export-OPIMTenantMap' {
         }
     }
 
+    Context 'When an entry names a client id' {
+        It 'writes ClientId after Environment' {
+            $OutPath = 'TestDrive:\TenantMap_client.psd1'
+            InModuleScope Omnicit.PIM -Parameters @{ OutPath = $OutPath } {
+                $MapData = @{
+                    contoso = [ordered]@{
+                        TenantId       = '00000000-0000-0000-0000-000000000001'
+                        Environment    = 'USGov'
+                        ClientId       = '11111111-2222-3333-4444-555555555555'
+                        DirectoryRoles = @('role-def-001|/')
+                    }
+                }
+                Export-OPIMTenantMap -MapData $MapData -Path $OutPath
+            }
+            $Lines = @(Get-Content -Path $OutPath)
+            $TenantLine = [array]::IndexOf($Lines, "        TenantId       = '00000000-0000-0000-0000-000000000001'")
+            $TenantLine | Should -BeGreaterThan -1
+            $Lines[$TenantLine + 1] | Should -BeExactly "        Environment    = 'USGov'"
+            $Lines[$TenantLine + 2] | Should -BeExactly "        ClientId       = '11111111-2222-3333-4444-555555555555'"
+            $Lines[$TenantLine + 3] | Should -BeLike '        DirectoryRoles = @(*'
+            $Read = Import-PowerShellDataFile -Path $OutPath
+            $Read.contoso.ClientId | Should -BeExactly '11111111-2222-3333-4444-555555555555'
+            $Read.contoso.Environment | Should -BeExactly 'USGov'
+        }
+
+        It 'writes ClientId straight after TenantId for an entry without a cloud' {
+            $OutPath = 'TestDrive:\TenantMap_client_global.psd1'
+            InModuleScope Omnicit.PIM -Parameters @{ OutPath = $OutPath } {
+                $MapData = @{ contoso = @{ TenantId = '00000000-0000-0000-0000-000000000001'; ClientId = '11111111-2222-3333-4444-555555555555' } }
+                Export-OPIMTenantMap -MapData $MapData -Path $OutPath
+            }
+            $Lines = @(Get-Content -Path $OutPath)
+            $TenantLine = [array]::IndexOf($Lines, "        TenantId       = '00000000-0000-0000-0000-000000000001'")
+            $Lines[$TenantLine + 1] | Should -BeExactly "        ClientId       = '11111111-2222-3333-4444-555555555555'"
+        }
+
+        It 'omits it when empty' {
+            $OutPath = 'TestDrive:\TenantMap_client_empty.psd1'
+            InModuleScope Omnicit.PIM -Parameters @{ OutPath = $OutPath } {
+                $MapData = @{
+                    contoso  = @{ TenantId = '00000000-0000-0000-0000-000000000001'; ClientId = '' }
+                    fabrikam = @{ TenantId = '00000000-0000-0000-0000-000000000002'; ClientId = $null }
+                    plain    = @{ TenantId = '00000000-0000-0000-0000-000000000003' }
+                    oldstyle = '00000000-0000-0000-0000-000000000004'
+                }
+                Export-OPIMTenantMap -MapData $MapData -Path $OutPath
+            }
+            (Get-Content -Raw -Path $OutPath) | Should -Not -Match 'ClientId'
+            $Read = Import-PowerShellDataFile -Path $OutPath
+            foreach ($Alias in 'contoso', 'fabrikam', 'plain', 'oldstyle') {
+                $Read[$Alias].ContainsKey('ClientId') | Should -BeFalse -Because "$Alias has no client id"
+            }
+        }
+
+        It 'escapes a quote in ClientId' {
+            $OutPath = 'TestDrive:\TenantMap_client_quote.psd1'
+            InModuleScope Omnicit.PIM -Parameters @{ OutPath = $OutPath } {
+                $MapData = @{ contoso = @{ TenantId = '00000000-0000-0000-0000-000000000001'; ClientId = "a'b$([char]0x2019)c" } }
+                Export-OPIMTenantMap -MapData $MapData -Path $OutPath
+            }
+            $Read = Import-PowerShellDataFile -Path $OutPath
+            $Read.contoso.ClientId | Should -BeExactly "a'b$([char]0x2019)c"
+        }
+    }
+
     Context 'When a value holds a single quote (OPIM-26)' {
         It 'writes a file that reads back an apostrophe in the alias and in a value' {
             $OutPath = 'TestDrive:\TenantMap_quote.psd1'

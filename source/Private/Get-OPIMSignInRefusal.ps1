@@ -15,7 +15,8 @@ function Get-OPIMSignInRefusal {
     carries on past the refusal when no try is active up the call stack. Both transports call this
     function before every request -- Invoke-OPIMGraphRequest after its session gate, which still
     refuses a changed session as GraphSessionChanged and so comes first, and Invoke-OPIMArmRequest
-    through the ARM gate Get-OPIMArmRefusal before every Azure Resource Manager request -- so every
+    before every Azure Resource Manager request, directly before its access gate and again through
+    the ARM gate Get-OPIMArmRefusal -- so every
     request such a command makes, directly or through a command it calls, finds its frame here. A
     command that has finished is on no call stack, so the latch does not refuse the command after it.
 

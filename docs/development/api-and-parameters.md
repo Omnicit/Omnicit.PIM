@@ -303,6 +303,23 @@ expand `group,principal`.
 - On `Install-OPIMConfiguration` and `Set-OPIMConfiguration` it names the cloud the alias stores; see
   **Configuration CRUD**. No new error id and no new output type came with it.
 
+**`-ReadOnly` and `-ClientId`** (the own client id and read-only session):
+
+- `Connect-OPIM -ReadOnly` is a `[switch]`. `Connect-OPIM` always passes the mode on: `-Access Read`
+  with it, `-Access ReadWrite` without it, so a plain `Connect-OPIM` returns a read-only session to
+  read-write. No other public command takes or passes a mode: the pillar cmdlets keep the
+  session's, and `Enable-OPIMMyRole`/`Disable-OPIMMyRole` call `Connect-OPIM` without `-ReadOnly`,
+  so they always sign in read-write. `Connect-OPIM` stays `[OutputType([void])]`; its verbose line
+  names the mode and whether an own client id signs in, never the id or a token.
+- `-ClientId` is a `[string]` on `Connect-OPIM`, `Install-OPIMConfiguration` and
+  `Set-OPIMConfiguration` (and `Initialize-OPIMAuth`), validated in the function body with
+  `[guid]::TryParse` rather than by a parameter attribute, so the refusal is the module's own
+  `InvalidArgument` record, written non-terminating, and nothing is signed in or written. A GUID is
+  passed on and stored in its lower-case `D` form. On `Connect-OPIM` it wins over the client id the
+  alias stores; an empty value names none. `Set-OPIMConfiguration` carries `[AllowEmptyString()]`
+  so that `-ClientId ''` removes the stored key. The access gate and the scope lists are in
+  **Access mode and client id** under **Authentication Architecture**.
+
 **Name resolution.** `Resolve-OPIMSchedule` (private) is the single resolver behind `-RoleName` /
 `-GroupName` on all nine pillar cmdlets; they call it with `-ErrorAction Stop` inside a `try` whose
 catch scrubs first and writes the record. It lists the pillar's posts through the `Get-OPIM*`
@@ -381,9 +398,9 @@ the scope by its id) instead of the administrative unit's display name.
 
 | Cmdlet | Operation | Notes |
 |---|---|---|
-| `Install-OPIMConfiguration` | Create | Mandatory `-TenantAlias`; `-TenantId` (the tenant of the module's own sign-in when omitted, never a Graph context started outside the module; `TenantIdNotResolvable` without a sign-in); optional `-Environment`; accepts pipeline input from `Get-OPIM*`. Error if the alias exists. `ConfirmImpact = 'High'`. |
-| `Get-OPIMConfiguration` | Read | Optional `-TenantAlias` filter. Returns `Omnicit.PIM.TenantConfiguration` objects, with an `Environment` property (and column) beside `TenantId`. |
-| `Set-OPIMConfiguration` | Update | Mandatory `-TenantAlias`; optional `-TenantId` and `-Environment`; accepts pipeline input from `Get-OPIM*`. Error if the alias is missing. `ConfirmImpact = 'High'`. |
+| `Install-OPIMConfiguration` | Create | Mandatory `-TenantAlias`; `-TenantId` (the tenant of the module's own sign-in when omitted, never a Graph context started outside the module; `TenantIdNotResolvable` without a sign-in); optional `-Environment` and `-ClientId`; accepts pipeline input from `Get-OPIM*`. Error if the alias exists. `ConfirmImpact = 'High'`. |
+| `Get-OPIMConfiguration` | Read | Optional `-TenantAlias` filter. Returns `Omnicit.PIM.TenantConfiguration` objects, with an `Environment` property (and column) beside `TenantId`, and a `ClientId` property with NO table column, kept out so the table fits 120 columns. |
+| `Set-OPIMConfiguration` | Update | Mandatory `-TenantAlias`; optional `-TenantId`, `-Environment` and `-ClientId` (`''` removes it); accepts pipeline input from `Get-OPIM*`. Error if the alias is missing. `ConfirmImpact = 'High'`. |
 | `Remove-OPIMConfiguration` | Delete | Mandatory `-TenantAlias`. Error if the alias or the file is missing. `ConfirmImpact = 'High'`. |
 
 `Install-OPIMConfiguration` is create-only and has no `-Force`; an existing alias is changed with
@@ -410,6 +427,29 @@ names the cloud the alias will store (`in cloud '<cloud>'`, `Global` when it sto
 none. A 0.6.x module ignores the key and writes the file back without it (so do 0.7.0-preview0001
 to 0.7.0-preview0003; preview0004 reads and writes it), and this version then signs in to `Global`
 for those aliases.
+
+**The stored client id (modelled on A12).** An entry may carry `ClientId`, the application (client)
+id of an own app registration the alias signs in to Microsoft Graph with. `Export-OPIMTenantMap`
+writes it straight after `Environment`, with the same single-quote doubling and only when the entry
+has one, so a file with no key means no own client and every existing map keeps working.
+`Get-OPIMTenantMapClientId` is the single interpreter of the stored client id for a sign-in
+(`Get-` and `Set-OPIMConfiguration` read the raw key by design): `$null` for the old string form,
+`$null`, a table without the key or a blank value; the GUID in its lower-case `D` form, whatever
+form and letter case the file holds; any other value a terminating `InvalidArgument` with the alias
+as its target and no error id. `Connect-OPIM` calls it for a `-TenantAlias` only when `-ClientId`
+was not given, and `Enable-OPIMMyRole` and `Disable-OPIMMyRole` for every `-TenantAlias` (see
+**Access mode and client id** under **Authentication Architecture**). An alias that stores none
+passes no client id, so it keeps the client of a session in the same tenant and uses the built-in
+client otherwise -- unlike the cloud, which an alias always passes. `Install-OPIMConfiguration`
+stores `-ClientId` only when it is given and not blank. `Set-OPIMConfiguration` replaces it with
+`-ClientId <GUID>`, removes the key with `-ClientId ''` (or white space) -- a client id has no
+neutral value like `-Environment Global` -- and, without `-ClientId`, keeps the stored value as
+written, one that is not a GUID included (the sign-in commands refuse it), except a blank one,
+which is dropped. Both refuse a value that is not a GUID before the file is read and write nothing.
+The confirmation prompt of both adds `with client id '<id>'` when the alias will store one.
+`Get-OPIMConfiguration` shows the stored value as written and `$null` for an alias that stores
+none. A module older than this feature ignores the key, signs in with the built-in client for that
+alias, and writes the file back without it whenever it changes the file.
 
 **The stored keys (OPIM-10, A13, OPIM-22).** `DirectoryRoles` holds
 `roleDefinitionId|directoryScopeId`, `EntraIDGroups` holds `groupId_accessId`, and `AzureRoles` the

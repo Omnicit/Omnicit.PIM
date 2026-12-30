@@ -63,6 +63,8 @@ LONG DESCRIPTION
       Connect-OPIM                                           # home tenant at the first sign-in
       Connect-OPIM -TenantId 'contoso.onmicrosoft.com'      # specific tenant
       Connect-OPIM -IncludeARM                               # also sign in to Azure
+      Connect-OPIM -TenantAlias corp -ReadOnly               # list only; writes are refused
+      Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId '<application-id>'
       Disconnect-OPIM                                        # clear the module's tokens
 
     A session stays on the tenant it signed in to: a command that names no tenant keeps
@@ -106,8 +108,8 @@ LONG DESCRIPTION
 
       Connect-OPIM -DeviceCode -IncludeARM 6>&1 | ForEach-Object { Write-Host $PSItem.ToString() }
 
-    The following Microsoft Graph scopes are requested automatically. These are listed for
-    reference (least-privilege review, custom app registration scenarios):
+    A read-write sign-in with the built-in Microsoft Graph Command Line Tools client requests
+    the Microsoft Graph scopes it has always requested:
 
       RoleEligibilitySchedule.ReadWrite.Directory
       RoleAssignmentSchedule.ReadWrite.Directory
@@ -116,6 +118,9 @@ LONG DESCRIPTION
       AdministrativeUnit.Read.All
       User.Read
 
+    A read-only sign-in (Connect-OPIM -ReadOnly) and a sign-in with your own app registration
+    (-ClientId) request the lists under READ-ONLY SESSIONS and OWN APP REGISTRATION below.
+
     Azure RBAC cmdlets (Get-/Enable-/Disable-OPIMAzureRole) also require an Azure Resource
     Manager token, acquired automatically on first use or when -IncludeARM is passed to
     Connect-OPIM. Disconnect-OPIM clears it with the rest of the session.
@@ -123,9 +128,74 @@ LONG DESCRIPTION
     AzAuth keeps one credential per PowerShell process, shared by both sign-ins and by any
     Get-AzToken call you make yourself. The module makes AzAuth build a new one (Get-AzToken
     -Force) for every device code request, so every sign-in in device code mode shows a new
-    code, for every sign-in after a rejected token, and when a change of cloud moves the sign-in
-    authority. Disconnect-OPIM cannot clear that credential; it ends with the PowerShell
-    process, or is replaced at the module's next sign-in.
+    code, for every sign-in after a rejected token, when a change of cloud moves the sign-in
+    authority, and for a Microsoft Graph sign-in with another client id than the session's.
+    Disconnect-OPIM cannot clear that credential; it ends with the PowerShell process, or is
+    replaced at the module's next sign-in.
+
+    READ-ONLY SESSIONS
+
+    Connect-OPIM -ReadOnly signs in to Microsoft Graph with read permissions only and makes the
+    session read-only. The Get- cmdlets list as usual. Every request that would change something,
+    for Microsoft Graph and for Azure alike, is refused with ReadOnlySession before it is sent, so
+    an Enable- or Disable- cmdlet for one role or group sends nothing; -WhatIf still shows what
+    would be done. The refusal is the module's own, not the token's: Microsoft Entra ID can
+    return write permissions consented earlier, and the Azure Resource Manager token cannot be
+    narrowed. The role, group and Azure role cmdlets keep the mode of the session. Connect-OPIM
+    without -ReadOnly signs in again read-write, and so do pim and unpim, which sign in
+    read-write. -WhatIf keeps a read-only session read-only: pim or unpim with -WhatIf on a
+    read-only session signs in read-only, since a preview changes nothing. A new session (a
+    first sign-in, another tenant, after Disconnect-OPIM) is read-write unless Connect-OPIM
+    -ReadOnly starts it. A read-only sign-in requests:
+
+      RoleEligibilitySchedule.Read.Directory
+      RoleAssignmentSchedule.Read.Directory
+      PrivilegedEligibilitySchedule.Read.AzureADGroup
+      PrivilegedAssignmentSchedule.Read.AzureADGroup
+      AdministrativeUnit.Read.All
+      User.Read
+
+    Microsoft Learn marks every PIM permission of Microsoft Graph as needing an administrator's
+    consent, the read ones too, so -ReadOnly with the built-in client can still stop at
+    "Approval required". An app registration of your own that an administrator consented once
+    removes the prompt.
+
+    OWN APP REGISTRATION
+
+    -ClientId signs in to Microsoft Graph with an app registration of your own instead of
+    Microsoft Graph Command Line Tools. Register it with the platform "Mobile and desktop
+    applications" and the redirect URI http://localhost, set "Allow public client flows" to Yes
+    (device code needs it), add the delegated Microsoft Graph permissions below and grant admin
+    consent. It needs no secret or certificate. A read-write sign-in with it requests:
+
+      RoleEligibilitySchedule.Read.Directory
+      RoleAssignmentSchedule.ReadWrite.Directory
+      PrivilegedEligibilitySchedule.Read.AzureADGroup
+      PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup
+      AdministrativeUnit.Read.All
+      User.Read
+
+    and a read-only sign-in the list under READ-ONLY SESSIONS. Grant both lists for an app used
+    both ways. Azure needs no permission on the app: Azure Resource Manager signs in through
+    AzAuth's own client, never your app.
+
+      Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId '<application-id>'
+      Install-OPIMConfiguration -TenantAlias contoso -TenantId '<tenant-id>' -ClientId '<application-id>'
+      Set-OPIMConfiguration -TenantAlias contoso -ClientId ''     # remove the stored client id
+
+    The client id is a GUID; any other value, given or stored, is refused before any sign-in. An
+    own client id needs a tenant (-TenantId, -TenantAlias or a session signed in to one), since an
+    app registration is normally single-tenant. -ClientId wins over the client id an alias stores,
+    and Connect-OPIM, pim and unpim with -TenantAlias sign in with the stored one. A command that
+    names no client id keeps the client of a session in the same tenant, your own app included;
+    every new session without a stored or given client id uses Microsoft Graph Command Line
+    Tools. Another client id than the session's is a new sign-in.
+
+    A device code sign-in (-DeviceCode) with your own app works only when the app accepts
+    accounts in any organizational directory (multitenant). AzAuth asks for the device code
+    without naming the tenant, so with a single-tenant app the sign-in waits until you press
+    Ctrl+C; Omnicit.PIM writes a warning before it asks. Sign in without -DeviceCode, in the
+    browser, to use a single-tenant app.
 
     SOVEREIGN CLOUDS
 
@@ -173,9 +243,10 @@ LONG DESCRIPTION
 
     Only Global is verified live. USGov, USGovDoD and China are covered by unit tests only and are
     untested live. For China, Microsoft Learn says that globally registered apps do not replicate
-    to Azure China and that you must register your own application there; the module signs in to
-    Microsoft Graph with the Microsoft Graph Command Line Tools public client, so a China sign-in
-    may fail until the module can take an application of the tenant's own. This is unverified.
+    to Azure China and that you must register your own application there; by default the module
+    signs in to Microsoft Graph with the Microsoft Graph Command Line Tools public client, so a
+    China sign-in with it may fail. -ClientId takes an application of the tenant's own (see OWN
+    APP REGISTRATION). Neither is verified in China.
 
     CONFIGURATION (TENANTMAP)
 
@@ -184,7 +255,9 @@ LONG DESCRIPTION
     A directory role is stored with its scope (roleDefinitionId|directoryScopeId), and
     Enable-OPIMMyRole and Disable-OPIMMyRole activate and deactivate it only at that scope; an
     entry written by 0.5.x holds the roleDefinitionId alone and means the role at '/' only.
-    An entry may also store the cloud of its tenant as Environment (see SOVEREIGN CLOUDS).
+    An entry may also store the cloud of its tenant as Environment (see SOVEREIGN CLOUDS), and
+    the client id of your own app registration as ClientId (see OWN APP REGISTRATION);
+    Get-OPIMConfiguration returns it as the ClientId property, which Format-List shows.
 
       Install-OPIMConfiguration  Create a new alias
       Get-OPIMConfiguration      Read current configuration
@@ -258,6 +331,10 @@ LONG DESCRIPTION
     Use -AllEligible, -AllEligibleDirectoryRoles, -AllEligibleEntraIDGroups,
     or -AllEligibleAzureRoles to bypass the TenantMap filter and activate
     all eligible roles in the selected categories.
+
+    pim and unpim sign in read-write, also on a session started with Connect-OPIM -ReadOnly,
+    and with -TenantAlias they sign in with the client id the alias stores. -WhatIf keeps a
+    read-only session read-only: with -WhatIf they sign in read-only on such a session.
 
     DEFAULT ACTIVATION DURATION
 

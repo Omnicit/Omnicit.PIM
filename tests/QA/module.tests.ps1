@@ -680,6 +680,9 @@ if ($Qualified.Count -gt 0) { throw "Omnicit.PIM calls $($Qualified[0].GetComman
 # is reported as NonInteractive.
 $NonInteractive = & (Get-Module -Name 'Omnicit.PIM') { [bool](Test-OPIMHostNonInteractive) }
 & (Get-Module -Name 'Omnicit.PIM') { Set-Item -Path 'function:script:Test-OPIMHostNonInteractive' -Value { $false } }
+# The read and write scope set, read from its single owner in the build under test, which every
+# sign-in below must request.
+$GraphScopeSet = @(& (Get-Module -Name 'Omnicit.PIM') { Get-OPIMGraphScopeSet -Access ReadWrite })
 $ErrorActionPreference = 'Continue'
 $Outcomes = [System.Collections.Generic.List[object]]::new()
 foreach ($M in $Modes) {
@@ -706,7 +709,7 @@ foreach ($M in $Modes) {
 }
 'OPIM-PROBE-RESULT ' + ([pscustomobject]@{
         Proxy = $Proxy; Graph = $Graph; AzAuth = $AzAuth; Omnicit = $Omnicit; Resolved = $Resolved
-        NonInteractive = $NonInteractive
+        NonInteractive = $NonInteractive; GraphScopeSet = $GraphScopeSet
         Calls = @($global:OPIMProbeCalls); Transport = @($global:OPIMProbeTransport); Outcomes = @($Outcomes)
     } | ConvertTo-Json -Compress -Depth 5)
 '@
@@ -789,21 +792,17 @@ foreach ($M in $Modes) {
             $Result.NonInteractive | Should -BeTrue -Because 'the probe runs under pwsh -NonInteractive, which the module''s host check must see in the built module (its answer is replaced only after this read, so the system-browser mode still reaches the stand-in)'
 
             # One Get-AzToken call per mode, for Microsoft Graph, as the Microsoft Graph Command Line
-            # Tools client with the six PIM scopes: device code with -Force, then the system browser.
+            # Tools client with the PIM scopes of the read and write set, read from their single owner in
+            # the build under test, which the probe reports: device code with -Force, then the system browser.
+            $ExpectedScopes = @($Result.GraphScopeSet)
+            $ExpectedScopes.Count | Should -Be 6 -Because 'the probe reads the six scopes of the read and write set from Get-OPIMGraphScopeSet in the build under test'
             $Calls = @($Result.Calls)
             $Calls.Count | Should -Be 2 -Because ('each mode signs in once, through Get-AzToken; the outcomes were: {0}' -f ($Result.Outcomes | ConvertTo-Json -Compress))
             foreach ($Call in $Calls) {
                 $Call.Resource | Should -BeExactly 'https://graph.microsoft.com/'
                 $Call.ClientId | Should -BeExactly '14d82eec-204b-4c2f-b7e8-296a70dab67e'
                 $Call.Tenant | Should -BeExactly $TenantId
-                @($Call.Scope) | Should -Be @(
-                    'RoleEligibilitySchedule.ReadWrite.Directory'
-                    'RoleAssignmentSchedule.ReadWrite.Directory'
-                    'PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup'
-                    'PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup'
-                    'AdministrativeUnit.Read.All'
-                    'User.Read'
-                )
+                @($Call.Scope) | Should -Be $ExpectedScopes
             }
             $Calls[0].DeviceCode | Should -BeTrue
             $Calls[0].Force | Should -BeTrue -Because 'every device code request carries -Force (A17)'

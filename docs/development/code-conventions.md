@@ -64,16 +64,21 @@ reference was measured when the text was written and can drift; re-measure befor
   gives `PT1H`, as the three `Enable-OPIM*` cmdlets do.
 - **PSScriptAnalyzer:** the QA gate requires zero findings, with the default rules, for every
   function's source file. A targeted suppression is acceptable only for a known false positive and
-  only with a `Justification` string; **never suppress a rule that hides a real bug.** Eight
+  only with a `Justification` string; **never suppress a rule that hides a real bug.** Ten
   function files carry suppressions today, measured with a search for `SuppressMessageAttribute`
-  over `source/` on 2026-10-10: `Remove-OPIMErrorRecord` suppresses `PSAvoidGlobalVars` (the
+  over `source/` on 2026-12-28: `Remove-OPIMErrorRecord` suppresses `PSAvoidGlobalVars` (the
   caller's `$global:Error` is the list it must edit) and
   `PSUseShouldProcessForStateChangingFunctions` (it runs unconditionally first in a catch),
   `New-OPIMTenantMismatchError`, `New-OPIMAccountMismatchError`, `New-OPIMGraphSessionChangedError`,
-  `New-OPIMSignInRefusedError`, `New-OPIMScheduleNameError` and `New-OPIMRequestError` each suppress
-  `PSUseShouldProcessForStateChangingFunctions` (a pure record builder that the `New-` verb draws
-  the rule onto), and `Set-OPIMCompletionState` suppresses it too (an internal flag only the
-  transports read, which the completers must set and clear unconditionally; no state a user sees).
+  `New-OPIMSignInRefusedError`, `New-OPIMReadOnlySessionError`, `New-OPIMScheduleNameError` and
+  `New-OPIMRequestError` each suppress `PSUseShouldProcessForStateChangingFunctions` (a pure record
+  builder that the `New-` verb draws the rule onto), `Set-OPIMCompletionState` suppresses it too
+  (an internal flag only the transports read, which the completers must set and clear
+  unconditionally; no state a user sees), and `Test-OPIMWriteRequest` suppresses
+  `PSReviewUnusedParameter` twice, for `Uri` and for `Transport` (both are part of the interface
+  both transports call, ported from EntraRBAC, where the address and the transport pick out a read
+  that the service takes as a `POST`; this module sends no such read, so `GET` is the only read and
+  neither changes the answer).
   The six completer classes carry two each (`PSAvoidUsingWriteHost` and
   `PSUseDeclaredVarsMoreThanAssignments`). Each suppression carries a `Justification`.
 

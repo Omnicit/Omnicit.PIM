@@ -22,11 +22,20 @@ BeforeAll {
     # and Invoke throws (CI run 37657935494, green locally under Continue).
     function Invoke-OutsideAnyTry {
         param([Parameter(Mandatory)][string]$Script)
+        # The records the run added to $Error, newest first, as the ARM test file's twin reads them.
+        $Marker = if ($global:Error.Count -gt 0) { $global:Error[0] } else { $null }
         $Shell = [powershell]::Create([System.Management.Automation.RunspaceMode]::CurrentRunspace)
         try {
             $null = $Shell.AddScript('param($Module) & $Module { $ErrorActionPreference = ''Continue''; ' + $Script + '}').AddArgument((Get-Module Omnicit.PIM))
             $Output = $Shell.Invoke()
-            [pscustomobject]@{ Output = @($Output | Where-Object { $null -ne $_ }) }
+            $Added = foreach ($Record in @($global:Error)) {
+                if ($null -ne $Marker -and [object]::ReferenceEquals($Record, $Marker)) { break }
+                $Record
+            }
+            [pscustomobject]@{
+                Output   = @($Output | Where-Object { $null -ne $_ })
+                ErrorIds = @($Added | ForEach-Object { [string]$_.FullyQualifiedErrorId })
+            }
         } finally {
             $Shell.Dispose()
         }
@@ -125,10 +134,15 @@ Describe 'Invoke-OPIMGraphRequest' {
     Context 'When called with POST method and a body' {
         BeforeAll {
             InModuleScope Omnicit.PIM {
+                # A cmdlet's own sign-in is ReadWrite, so the write passes the access gate.
+                $script:_OPIMAuthState = @{ Access = 'ReadWrite' }
                 Mock Invoke-MgGraphRequest {
                     return @{ id = 'req-001'; status = 'Provisioned' }
                 } -ParameterFilter { $Method -eq 'POST' }
             }
+        }
+        AfterAll {
+            InModuleScope Omnicit.PIM { $script:_OPIMAuthState = $null }
         }
 
         It 'passes the Method and Body to Invoke-MgGraphRequest' {
@@ -221,7 +235,7 @@ Describe 'Invoke-OPIMGraphRequest' {
             $Retry = New-ScrubFixture -Status 403
             InModuleScope Omnicit.PIM -ArgumentList $Challenge.Record, $Retry.Record {
                 param($First, $Second)
-                $script:_OPIMAuthState = @{ TenantId = 'contoso.onmicrosoft.com' }
+                $script:_OPIMAuthState = @{ TenantId = 'contoso.onmicrosoft.com'; Access = 'ReadWrite' }
                 $script:_ScrubRecords = @($First, $Second)
                 $script:_ScrubCalls = 0
                 $Thrown = $null
@@ -291,7 +305,7 @@ Describe 'Invoke-OPIMGraphRequest' {
             $Retry = New-ScrubFixture -Status 403
             InModuleScope Omnicit.PIM -ArgumentList $Challenge.Record, $Retry.Record {
                 param($First, $Second)
-                $script:_OPIMAuthState = @{ TenantId = 'contoso.onmicrosoft.com' }
+                $script:_OPIMAuthState = @{ TenantId = 'contoso.onmicrosoft.com'; Access = 'ReadWrite' }
                 $script:_ScrubRecords = @($First, $Second)
                 $script:_ScrubCalls = 0
             }
@@ -327,7 +341,7 @@ Describe 'Invoke-OPIMGraphRequest' {
     Context 'When an ACRS claims challenge is received and retry succeeds' {
         BeforeAll {
             InModuleScope Omnicit.PIM {
-                $script:_OPIMAuthState = @{ TenantId = 'test-tenant'; ClaimsSatisfied = $false }
+                $script:_OPIMAuthState = @{ TenantId = 'test-tenant'; ClaimsSatisfied = $false; Access = 'ReadWrite' }
                 $script:_CallCount = 0
                 Mock Invoke-MgGraphRequest {
                     $script:_CallCount++
@@ -365,7 +379,7 @@ Describe 'Invoke-OPIMGraphRequest' {
     Context 'When a PIM 400 body-form ACRS challenge is received and retry succeeds' {
         BeforeAll {
             InModuleScope Omnicit.PIM {
-                $script:_OPIMAuthState = @{ TenantId = 'test-tenant'; ClaimsSatisfied = $false }
+                $script:_OPIMAuthState = @{ TenantId = 'test-tenant'; ClaimsSatisfied = $false; Access = 'ReadWrite' }
                 $script:_CallCount = 0
                 Mock Invoke-MgGraphRequest {
                     $script:_CallCount++
@@ -584,7 +598,8 @@ Describe 'Invoke-OPIMGraphRequest' {
         }
         BeforeEach {
             InModuleScope Omnicit.PIM {
-                $script:_OPIMAuthState = @{ TenantId = 'contoso.onmicrosoft.com' }
+                # A cmdlet's own sign-in is ReadWrite, so the writes below pass the access gate.
+                $script:_OPIMAuthState = @{ TenantId = 'contoso.onmicrosoft.com'; Access = 'ReadWrite' }
                 $script:_ThrottleCalls = 0
                 $script:_ThrottleQueue = @()
                 $script:_ThrottleForever = $null
@@ -1323,6 +1338,7 @@ Describe 'Invoke-OPIMGraphRequest' {
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ClaimsSatisfied  = $false
                     DeviceCode       = $true
+                    Access           = 'ReadWrite'
                 }
             }
         }
@@ -1391,6 +1407,7 @@ Describe 'Invoke-OPIMGraphRequest' {
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ClaimsSatisfied  = $false
                     DeviceCode       = $true
+                    Access           = 'ReadWrite'
                 }
             }
         }
@@ -1452,6 +1469,9 @@ Describe 'Invoke-OPIMGraphRequest' {
             @{ Name = 'a state that holds only DeviceCode'; State = @{ DeviceCode = $true } }
             @{ Name = 'a state whose TenantId is empty'; State = @{ TenantId = ''; DeviceCode = $true } }
         ) {
+            # A GET: on these states a write never reaches the send, since the access gate refuses it
+            # first (a state without Access is read-only), and the step-up rule does not depend on the
+            # method.
             $Challenge = New-ScrubFixture -Status 400 -Content $script:BodyFormContent
             InModuleScope Omnicit.PIM -Parameters @{ State = $State; Record = $Challenge.Record } {
                 param($State, $Record)
@@ -1460,7 +1480,7 @@ Describe 'Invoke-OPIMGraphRequest' {
                 $script:_OPIMTestSends = 0
                 $Result = $null
                 $Caught = $null
-                try { $Result = Invoke-OPIMGraphRequest -Method POST -Uri 'v1.0/some/requests' -Body @{} } catch { $Caught = $PSItem }
+                try { $Result = Invoke-OPIMGraphRequest -Uri 'v1.0/some/requests' } catch { $Caught = $PSItem }
                 $Result | Should -BeNullOrEmpty
                 $Caught.FullyQualifiedErrorId | Should -BeExactly 'RoleAssignmentRequestAcrsValidationFailed'
                 $Caught.Exception.InnerException | Should -BeNullOrEmpty
@@ -1513,7 +1533,7 @@ Describe 'Invoke-OPIMGraphRequest' {
             $Challenge = New-ScrubFixture -Status 400 -Content $script:BodyFormContent
             InModuleScope Omnicit.PIM -Parameters @{ Record = $Challenge.Record } {
                 param($Record)
-                $script:_OPIMAuthState = @{ TenantId = 'contoso.onmicrosoft.com'; DeviceCode = $true }
+                $script:_OPIMAuthState = @{ TenantId = 'contoso.onmicrosoft.com'; DeviceCode = $true; Access = 'ReadWrite' }
                 $script:_OPIMTestChallenge = $Record
                 $script:_OPIMTestSends = 0
                 $Result = Invoke-OPIMGraphRequest -Method POST -Uri 'v1.0/some/requests' -Body @{}
@@ -1540,7 +1560,7 @@ Describe 'Invoke-OPIMGraphRequest' {
         BeforeEach {
             InModuleScope Omnicit.PIM -Parameters @{ SessionTenant = $SessionTenant } {
                 param($SessionTenant)
-                $script:_OPIMAuthState = @{ TenantId = $SessionTenant; GraphSessionFingerprint = 'mine' }
+                $script:_OPIMAuthState = @{ TenantId = $SessionTenant; GraphSessionFingerprint = 'mine'; Access = 'ReadWrite' }
                 $script:_OPIMTestSessionState = 'Changed'
                 $script:_CallCount = 0
             }
@@ -1706,7 +1726,7 @@ Describe 'Invoke-OPIMGraphRequest' {
         BeforeEach {
             InModuleScope Omnicit.PIM -Parameters @{ SessionTenant = $SessionTenant } {
                 param($SessionTenant)
-                $script:_OPIMAuthState = @{ TenantId = $SessionTenant; GraphSessionFingerprint = 'mine' }
+                $script:_OPIMAuthState = @{ TenantId = $SessionTenant; GraphSessionFingerprint = 'mine'; Access = 'ReadWrite' }
                 $script:_OPIMTestSessionState = 'Own'
                 $script:_OPIMTestRefusal = 'Get-OPIMDirectoryRole'
                 $script:_CallCount = 0
@@ -1829,10 +1849,12 @@ Describe 'Invoke-OPIMGraphRequest' {
                 while ($Try -and $Try -isnot [System.Management.Automation.Language.TryStatementAst]) { $Try = $Try.Parent }
                 $Block = $Try.Parent
                 $Index = $Block.Statements.IndexOf($Try)
-                $Index | Should -BeGreaterOrEqual 3 -Because "the request at line $($Send.Extent.StartLineNumber) needs a session gate and a latch gate before its try"
-                $Gate = $Block.Statements[$Index - 1]
-                $Read = $Block.Statements[$Index - 2]
-                $Session = $Block.Statements[$Index - 3]
+                # The access gate (read-only session) stands between the latch gate and the try; its
+                # own context checks it.
+                $Index | Should -BeGreaterOrEqual 4 -Because "the request at line $($Send.Extent.StartLineNumber) needs a session gate, a latch gate and the access gate before its try"
+                $Gate = $Block.Statements[$Index - 2]
+                $Read = $Block.Statements[$Index - 3]
+                $Session = $Block.Statements[$Index - 4]
                 $Read | Should -BeOfType [System.Management.Automation.Language.AssignmentStatementAst]
                 $Read.Left.Extent.Text | Should -BeExactly '$SignInRefusal'
                 $Read.Right.Extent.Text | Should -BeExactly 'Get-OPIMSignInRefusal'
@@ -1848,6 +1870,179 @@ Describe 'Invoke-OPIMGraphRequest' {
                 # The session gate comes first, so a changed session is still GraphSessionChanged.
                 $Session | Should -BeOfType [System.Management.Automation.Language.IfStatementAst]
                 $Session.Clauses[0].Item1.Extent.Text | Should -Match 'Get-OPIMGraphSessionState'
+            }
+        }
+    }
+
+    Context 'When the session was signed in read-only (the access gate)' {
+        # A write -- any method but GET (Test-OPIMWriteRequest) -- is sent only on a state whose Access
+        # is exactly 'ReadWrite'. The gate stands after the session and latch gates and outside the try,
+        # before each of the three requests: the first attempt (and every throttled retry), the claims
+        # retry and the refresh retry. Get-OPIMGraphSessionState and Get-OPIMSignInRefusal answer what
+        # the test sets.
+        BeforeAll {
+            InModuleScope Omnicit.PIM {
+                Mock Get-OPIMGraphSessionState { $script:_OPIMTestSessionState }
+                Mock Get-OPIMSignInRefusal { $script:_OPIMTestRefusal }
+                Mock Initialize-OPIMAuth {}
+            }
+        }
+        BeforeEach {
+            InModuleScope Omnicit.PIM -Parameters @{ SessionTenant = $SessionTenant } {
+                param($SessionTenant)
+                $script:_OPIMAuthState = @{ TenantId = $SessionTenant; GraphSessionFingerprint = 'mine'; Access = 'Read' }
+                $script:_OPIMTestSessionState = 'Own'
+                $script:_OPIMTestRefusal = $null
+            }
+        }
+        AfterAll {
+            InModuleScope Omnicit.PIM {
+                $script:_OPIMAuthState = $null
+                $script:_OPIMTestSessionState = $null
+                $script:_OPIMTestRefusal = $null
+            }
+        }
+
+        It 'refuses a <Method> write on a state with Access Read with ReadOnlySession and nothing is sent' -ForEach @(
+            @{ Method = 'POST' }
+            @{ Method = 'PATCH' }
+            @{ Method = 'PUT' }
+            @{ Method = 'DELETE' }
+            @{ Method = 'post' }
+        ) {
+            InModuleScope Omnicit.PIM -Parameters @{ M = $Method } {
+                param($M)
+                Mock Invoke-MgGraphRequest { @{ id = 'sent' } }
+                $Caught = $null
+                try { $null = Invoke-OPIMGraphRequest -Method $M -Uri 'v1.0/roleManagement/directory/roleAssignmentScheduleRequests' -Body @{ action = 'selfActivate' } } catch { $Caught = $PSItem }
+                $Caught | Should -Not -BeNullOrEmpty
+                $Caught.FullyQualifiedErrorId | Should -BeExactly 'ReadOnlySession'
+                $Caught.CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::PermissionDenied)
+                $Caught.TargetObject | Should -BeExactly $M.ToUpperInvariant()
+                Should -Invoke Invoke-MgGraphRequest -Times 0 -Exactly -Scope It
+                Should -Invoke Initialize-OPIMAuth -Times 0 -Exactly -Scope It
+            }
+        }
+
+        It 'refuses a write on a state without Access (<Name>) with ReadOnlySession' -ForEach @(
+            @{ Name = 'no Access key'; Shape = 'NoKey' }
+            @{ Name = 'a null Access'; Shape = 'Null' }
+            @{ Name = 'an empty Access'; Shape = 'Empty' }
+            @{ Name = 'readwrite in another letter case'; Shape = 'Case' }
+            @{ Name = 'no auth state at all'; Shape = 'NoState' }
+        ) {
+            InModuleScope Omnicit.PIM -Parameters @{ Shape = $Shape } {
+                param($Shape)
+                switch ($Shape) {
+                    'NoKey' { $script:_OPIMAuthState.Remove('Access') }
+                    'Null' { $script:_OPIMAuthState.Access = $null }
+                    'Empty' { $script:_OPIMAuthState.Access = '' }
+                    'Case' { $script:_OPIMAuthState.Access = 'readwrite' }
+                    'NoState' { $script:_OPIMAuthState = $null }
+                }
+                Mock Invoke-MgGraphRequest { @{ id = 'sent' } }
+                $Caught = $null
+                try { $null = Invoke-OPIMGraphRequest -Method POST -Uri 'v1.0/some/requests' -Body @{} } catch { $Caught = $PSItem }
+                $Caught.FullyQualifiedErrorId | Should -BeExactly 'ReadOnlySession'
+                Should -Invoke Invoke-MgGraphRequest -Times 0 -Exactly -Scope It
+            }
+        }
+
+        It 'sends a GET on a Read state' {
+            InModuleScope Omnicit.PIM {
+                Mock Invoke-MgGraphRequest { @{ value = @(@{ id = 'read-001' }) } }
+                (Invoke-OPIMGraphRequest -Uri 'v1.0/roleManagement/directory/roleEligibilitySchedules' -All).value[0].id | Should -BeExactly 'read-001'
+                Should -Invoke Invoke-MgGraphRequest -Times 1 -Exactly -Scope It -ParameterFilter { $Method -eq 'GET' }
+            }
+        }
+
+        It 'sends a write on a ReadWrite state' {
+            InModuleScope Omnicit.PIM {
+                $script:_OPIMAuthState.Access = 'ReadWrite'
+                Mock Invoke-MgGraphRequest { @{ id = 'req-001' } }
+                (Invoke-OPIMGraphRequest -Method POST -Uri 'v1.0/some/requests' -Body @{}).id | Should -BeExactly 'req-001'
+                Should -Invoke Invoke-MgGraphRequest -Times 1 -Exactly -Scope It -ParameterFilter { $Method -eq 'POST' }
+            }
+        }
+
+        It 'reports <Id> first when the <Gate> also refuses a write on a Read state' -ForEach @(
+            @{ Gate = 'session gate'; Id = 'GraphSessionChanged' }
+            @{ Gate = 'latch gate'; Id = 'SignInRefused' }
+        ) {
+            InModuleScope Omnicit.PIM -Parameters @{ Id = $Id } {
+                param($Id)
+                if ($Id -eq 'GraphSessionChanged') { $script:_OPIMTestSessionState = 'Changed' } else { $script:_OPIMTestRefusal = 'Enable-OPIMDirectoryRole' }
+                Mock Invoke-MgGraphRequest { @{ id = 'sent' } }
+                $Caught = $null
+                try { $null = Invoke-OPIMGraphRequest -Method POST -Uri 'v1.0/some/requests' -Body @{} } catch { $Caught = $PSItem }
+                $Caught.FullyQualifiedErrorId | Should -BeLike "$Id*"
+                Should -Invoke Invoke-MgGraphRequest -Times 0 -Exactly -Scope It
+            }
+        }
+
+        It 'never sends the <Retry> of a write when the new sign-in leaves the session read-only' -ForEach @(
+            @{ Retry = 'claims retry'; Kind = 'Claims' }
+            @{ Retry = 'refresh retry'; Kind = 'Refresh' }
+        ) {
+            InModuleScope Omnicit.PIM -Parameters @{ Kind = $Kind } {
+                param($Kind)
+                $script:_OPIMAuthState.Access = 'ReadWrite'
+                $script:_OPIMTestKind = $Kind
+                Mock Initialize-OPIMAuth { $script:_OPIMAuthState.Access = 'Read' }
+                Mock Invoke-MgGraphRequest {
+                    $Text = if ($script:_OPIMTestKind -eq 'Claims') {
+                        '{"error":{"code":"RoleAssignmentRequestAcrsValidationFailed",' +
+                        '"message":"...&claims=%7B%22access_token%22%3A%7B%22acrs%22%3A%7B%22essential%22%3Atrue%2C%20%22value%22%3A%22c1%22%7D%7D%7D"}}'
+                    } else {
+                        '{"error":{"code":"InvalidAuthenticationToken","message":"Access token has expired."}}'
+                    }
+                    throw [System.Net.Http.HttpRequestException]::new($Text)
+                }
+                $Caught = $null
+                try { $null = Invoke-OPIMGraphRequest -Method POST -Uri 'v1.0/some/requests' -Body @{} } catch { $Caught = $PSItem }
+                $Caught.FullyQualifiedErrorId | Should -BeExactly 'ReadOnlySession'
+                Should -Invoke Initialize-OPIMAuth -Times 1 -Exactly -Scope It
+                Should -Invoke Invoke-MgGraphRequest -Times 1 -Exactly -Scope It
+                $script:_OPIMTestKind = $null
+            }
+        }
+
+        It 'sends nothing and returns nothing when no try stands up the call stack' {
+            InModuleScope Omnicit.PIM { Mock Invoke-MgGraphRequest { @{ id = 'sent' } } }
+            $Run = Invoke-OutsideAnyTry -Script '$ErrorActionPreference = ''SilentlyContinue''; $R = Invoke-OPIMGraphRequest -Method POST -Uri ''v1.0/some/requests'' -Body @{}; $R'
+            $Run.Output.Count | Should -Be 0
+            $Run.ErrorIds | Should -Be @('ReadOnlySession')
+            Should -Invoke -ModuleName Omnicit.PIM Invoke-MgGraphRequest -Times 0 -Exactly -Scope It
+        }
+
+        It 'checks the access gate before each of its three requests, after the latch gate, outside the try, and returns after the throw' {
+            $Ast = InModuleScope Omnicit.PIM { (Get-Command Invoke-OPIMGraphRequest).ScriptBlock.Ast }
+            $Sends = @($Ast.FindAll({
+                        param($Node)
+                        $Node -is [System.Management.Automation.Language.CommandAst] -and
+                        $Node.GetCommandName() -eq 'Invoke-MgGraphRequest'
+                    }, $true))
+            $Sends.Count | Should -Be 3
+            foreach ($Send in $Sends) {
+                $Try = $Send.Parent
+                while ($Try -and $Try -isnot [System.Management.Automation.Language.TryStatementAst]) { $Try = $Try.Parent }
+                $Block = $Try.Parent
+                $Index = $Block.Statements.IndexOf($Try)
+                $Index | Should -BeGreaterOrEqual 4
+                $Gate = $Block.Statements[$Index - 1]
+                $Latch = $Block.Statements[$Index - 2]
+                $Gate | Should -BeOfType [System.Management.Automation.Language.IfStatementAst]
+                $Gate.Clauses.Count | Should -Be 1
+                $Gate.ElseClause | Should -BeNullOrEmpty
+                $Gate.Clauses[0].Item1.Extent.Text | Should -Match 'Test-OPIMWriteRequest\s+-Method\s+\$SingleMethod\s+-Uri\s+\$SingleUri\s+-Transport\s+''Graph'''
+                $Gate.Clauses[0].Item1.Extent.Text | Should -Match "-ceq\s+'ReadWrite'"
+                $Body = $Gate.Clauses[0].Item2.Statements
+                $Body.Count | Should -Be 2
+                $Body[0] | Should -BeOfType [System.Management.Automation.Language.ThrowStatementAst]
+                $Body[0].Extent.Text | Should -Match 'New-OPIMReadOnlySessionError\s+-Method\s+\$SingleMethod'
+                $Body[1] | Should -BeOfType [System.Management.Automation.Language.ReturnStatementAst]
+                $Latch | Should -BeOfType [System.Management.Automation.Language.IfStatementAst]
+                $Latch.Clauses[0].Item1.Extent.Text | Should -Match '\$null\s+-ne\s+\$SignInRefusal'
             }
         }
     }
@@ -2442,7 +2637,7 @@ Describe 'Invoke-OPIMGraphRequest' {
         BeforeEach {
             InModuleScope Omnicit.PIM -Parameters @{ SessionTenant = $SessionTenant } {
                 param($SessionTenant)
-                $script:_OPIMAuthState = @{ TenantId = $SessionTenant; GraphSessionFingerprint = 'mine' }
+                $script:_OPIMAuthState = @{ TenantId = $SessionTenant; GraphSessionFingerprint = 'mine'; Access = 'ReadWrite' }
             }
         }
         AfterAll {

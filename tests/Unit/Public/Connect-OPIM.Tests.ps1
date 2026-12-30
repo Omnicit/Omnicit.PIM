@@ -96,10 +96,12 @@ Describe 'Connect-OPIM' {
             }
         }
 
-        It 'keeps -Environment the last parameter, after -DeviceCode, so no position moves' {
+        It 'keeps -Environment after -DeviceCode and adds -ReadOnly and -ClientId after it, so no position moves' {
             $Names = @((Get-Command Connect-OPIM).ScriptBlock.Ast.Body.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
-            $Names[-1] | Should -BeExactly 'Environment'
-            $Names[-2] | Should -BeExactly 'DeviceCode'
+            $Names[-1] | Should -BeExactly 'ClientId'
+            $Names[-2] | Should -BeExactly 'ReadOnly'
+            $Names[-3] | Should -BeExactly 'Environment'
+            $Names[-4] | Should -BeExactly 'DeviceCode'
         }
 
         It 'refuses an unknown -Environment at binding, before the command runs' {
@@ -235,6 +237,222 @@ Describe 'Connect-OPIM' {
             Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
                 -not $PesterBoundParameters.ContainsKey('Environment')
             }
+        }
+    }
+
+    Context 'The access mode and the client id (-ReadOnly, -ClientId)' {
+        # A real tenant map in TestDrive: the alias's client id is read from the file by the module.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            $script:ClientMapPath = Join-Path $TestDrive 'TenantMap-client.psd1'
+            $MapLines = @(
+                '@{'
+                "    own = @{ TenantId = '00000000-0000-0000-0000-000000000001'; ClientId = '11111111-2222-3333-4444-555555555555' }"
+                "    upper = @{ TenantId = '00000000-0000-0000-0000-000000000002'; ClientId = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE' }"
+                "    plain = @{ TenantId = '00000000-0000-0000-0000-000000000003' }"
+                "    blank = @{ TenantId = '00000000-0000-0000-0000-000000000003'; ClientId = ' ' }"
+                "    bad = @{ TenantId = '00000000-0000-0000-0000-000000000004'; ClientId = 'abc' }"
+                "    badboth = @{ TenantId = '00000000-0000-0000-0000-000000000005'; Environment = 'USGov'; ClientId = 'abc' }"
+                "    oldstyle = '00000000-0000-0000-0000-000000000005'"
+                '}'
+            )
+            [System.IO.File]::WriteAllText($script:ClientMapPath, ($MapLines -join "`n"))
+        }
+
+        It 'passes Access ReadWrite without -ReadOnly' {
+            Connect-OPIM -TenantId 'contoso.onmicrosoft.com'
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $PesterBoundParameters.ContainsKey('Access') -and $Access -ceq 'ReadWrite'
+            }
+        }
+
+        It 'passes Access Read with -ReadOnly' {
+            Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ReadOnly
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Access -ceq 'Read' -and $TenantId -eq 'contoso.onmicrosoft.com'
+            }
+        }
+
+        It 'passes Access Read with -ReadOnly for a tenant alias too' {
+            Connect-OPIM -TenantAlias 'plain' -TenantMapPath $script:ClientMapPath -ReadOnly
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Access -ceq 'Read' -and $TenantId -eq '00000000-0000-0000-0000-000000000003'
+            }
+        }
+
+        It 'passes Access ReadWrite for a tenant alias without -ReadOnly' {
+            Connect-OPIM -TenantAlias 'plain' -TenantMapPath $script:ClientMapPath
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Access -ceq 'ReadWrite'
+            }
+        }
+
+        It 'passes Access ReadWrite when no tenant is named either' {
+            Connect-OPIM
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Access -ceq 'ReadWrite' -and [string]::IsNullOrEmpty($TenantId)
+            }
+        }
+
+        It 'passes -ClientId' {
+            Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId '11111111-2222-3333-4444-555555555555'
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq '11111111-2222-3333-4444-555555555555' -and $Access -ceq 'ReadWrite'
+            }
+        }
+
+        It 'passes -ClientId in its canonical lower-case form' {
+            Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId '{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}'
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+            }
+        }
+
+        It 'passes -ReadOnly and -ClientId together' {
+            Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ReadOnly -ClientId '11111111-2222-3333-4444-555555555555'
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Access -ceq 'Read' -and $ClientId -ceq '11111111-2222-3333-4444-555555555555'
+            }
+        }
+
+        It 'passes no ClientId without -ClientId and without an alias, so the session or the default decides' {
+            Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -TenantMapPath $script:ClientMapPath
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It -ParameterFilter {
+                $PesterBoundParameters.ContainsKey('ClientId')
+            }
+        }
+
+        It 'passes no ClientId and writes no error for a -ClientId that is <Name>' -ForEach @(
+            @{ Name = 'empty'; Value = '' }
+            @{ Name = 'a space'; Value = ' ' }
+            @{ Name = 'only white space'; Value = " `t " }
+        ) {
+            Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId $Value -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It -ParameterFilter {
+                $PesterBoundParameters.ContainsKey('ClientId')
+            }
+        }
+
+        It 'a white-space -ClientId names none, so the alias''s stored ClientId is passed' {
+            Connect-OPIM -TenantAlias 'own' -TenantMapPath $script:ClientMapPath -ClientId ' ' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq '11111111-2222-3333-4444-555555555555'
+            }
+        }
+
+        It 'passes the alias''s stored ClientId' {
+            Connect-OPIM -TenantAlias 'own' -TenantMapPath $script:ClientMapPath
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq '11111111-2222-3333-4444-555555555555' -and $TenantId -eq '00000000-0000-0000-0000-000000000001'
+            }
+        }
+
+        It 'passes the alias''s stored ClientId in its canonical form' {
+            Connect-OPIM -TenantAlias 'upper' -TenantMapPath $script:ClientMapPath
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+            }
+        }
+
+        It 'passes the alias''s stored ClientId also when -Environment names the cloud' {
+            Connect-OPIM -TenantAlias 'own' -TenantMapPath $script:ClientMapPath -Environment USGov
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq '11111111-2222-3333-4444-555555555555' -and $Environment -ceq 'USGov'
+            }
+        }
+
+        It 'passes no ClientId for an alias that stores none' -ForEach @(
+            @{ Alias = 'plain' }
+            @{ Alias = 'blank' }
+            @{ Alias = 'oldstyle' }
+        ) {
+            Connect-OPIM -TenantAlias $Alias -TenantMapPath $script:ClientMapPath -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It -ParameterFilter {
+                $PesterBoundParameters.ContainsKey('ClientId')
+            }
+        }
+
+        It 'explicit -ClientId wins over the stored one' -ForEach @(
+            @{ Alias = 'own' }
+            @{ Alias = 'bad' }
+        ) {
+            Connect-OPIM -TenantAlias $Alias -TenantMapPath $script:ClientMapPath -ClientId '99999999-8888-7777-6666-555555555555' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 1 -Exactly -Scope It -ParameterFilter {
+                $ClientId -ceq '99999999-8888-7777-6666-555555555555'
+            }
+        }
+
+        It 'a stored non-GUID ClientId writes one error and calls no Initialize-OPIMAuth' {
+            $Out = Connect-OPIM -TenantAlias 'bad' -TenantMapPath $script:ClientMapPath -ErrorAction Continue 2>&1
+            $Errs = @($Out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+            $Errs.Count | Should -Be 1
+            $Errs[0].FullyQualifiedErrorId | Should -BeExactly 'Connect-OPIM'
+            $Errs[0].CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::InvalidArgument)
+            $Errs[0].TargetObject | Should -BeExactly 'bad'
+            $Errs[0].Exception.Message | Should -Match "Tenant alias 'bad'.*the client id 'abc'.*nothing was signed in"
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It
+        }
+
+        It 'refuses a stored non-GUID ClientId also when -Environment or -ReadOnly is given' {
+            $Out = Connect-OPIM -TenantAlias 'badboth' -TenantMapPath $script:ClientMapPath -Environment Global -ReadOnly -ErrorAction Continue 2>&1
+            $Errs = @($Out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+            $Errs.Count | Should -Be 1
+            $Errs[0].TargetObject | Should -BeExactly 'badboth'
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It
+        }
+
+        It 'scrubs the record of a stored non-GUID ClientId first and ends with the Stop error preference too' {
+            Mock -ModuleName Omnicit.PIM Remove-OPIMErrorRecord { }
+            { Connect-OPIM -TenantAlias 'bad' -TenantMapPath $script:ClientMapPath -ErrorAction Stop } | Should -Throw
+            Should -Invoke -ModuleName Omnicit.PIM Remove-OPIMErrorRecord -Times 1 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It
+        }
+
+        It 'a non-GUID -ClientId writes one non-terminating error and signs nothing in' {
+            { Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId 'not-a-guid' -ErrorVariable Errs -ErrorAction SilentlyContinue } | Should -Not -Throw
+            $Out = Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ClientId 'not-a-guid' -ErrorAction Continue 2>&1
+            $Errs = @($Out | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+            $Errs.Count | Should -Be 1
+            $Errs[0].FullyQualifiedErrorId | Should -BeExactly 'Connect-OPIM'
+            $Errs[0].CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::InvalidArgument)
+            $Errs[0].TargetObject | Should -BeExactly 'not-a-guid'
+            $Errs[0].Exception.Message | Should -Match "The client id 'not-a-guid' is not a GUID.*Nothing was signed in"
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It
+        }
+
+        It 'refuses a non-GUID -ClientId before it reads the tenant map' {
+            Mock -ModuleName Omnicit.PIM Import-PowerShellDataFile { @{} }
+            Connect-OPIM -TenantAlias 'own' -TenantMapPath $script:ClientMapPath -ClientId 'not-a-guid' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 1
+            $Errs[0].TargetObject | Should -BeExactly 'not-a-guid'
+            Should -Invoke -ModuleName Omnicit.PIM Import-PowerShellDataFile -Times 0 -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Initialize-OPIMAuth -Times 0 -Scope It
+        }
+
+        It 'returns nothing' {
+            $Out = Connect-OPIM -TenantId 'contoso.onmicrosoft.com' -ReadOnly -ClientId '11111111-2222-3333-4444-555555555555'
+            $Out | Should -BeNullOrEmpty
+        }
+
+        It 'names the mode and the client in a verbose line, never the client id itself' -ForEach @(
+            @{ Splat = @{ ReadOnly = $true }; Mode = 'read-only'; Client = 'built-in Microsoft Graph Command Line Tools' }
+            @{ Splat = @{ ClientId = '11111111-2222-3333-4444-555555555555' }; Mode = 'read-write'; Client = 'own client id' }
+            @{ Splat = @{ ReadOnly = $true; ClientId = '11111111-2222-3333-4444-555555555555' }; Mode = 'read-only'; Client = 'own client id' }
+            @{ Splat = @{}; Mode = 'read-write'; Client = 'built-in Microsoft Graph Command Line Tools' }
+        ) {
+            $Verbose = @(Connect-OPIM -TenantId 'contoso.onmicrosoft.com' @Splat -Verbose 4>&1 |
+                Where-Object { $_ -is [System.Management.Automation.VerboseRecord] -and $_.Message -like '`[Connect-OPIM`]*' })
+            $Verbose.Count | Should -Be 1
+            $Verbose[0].Message | Should -BeLike "*$Mode*"
+            $Verbose[0].Message | Should -BeLike "*$Client*"
+            $Verbose[0].Message | Should -Not -Match '[0-9a-f]{8}-[0-9a-f]{4}-'
         }
     }
 

@@ -6,7 +6,7 @@ function Invoke-OPIMGraphRequest {
 
     .DESCRIPTION
     Drop-in replacement for Invoke-MgGraphRequest used by every public and private function in
-    Omnicit.PIM. Adds seven layers on top of the raw Graph SDK call:
+    Omnicit.PIM. Adds eight layers on top of the raw Graph SDK call:
 
     1. Bearer token security: every catch block starts with Remove-OPIMErrorRecord, which clears
        the Authorization header off the raw HttpRequestMessage the SDK record points at (the
@@ -103,6 +103,15 @@ function Invoke-OPIMGraphRequest {
        request ends with the converted error, which the poll writes as itself. The deadline is never
        read before the first attempt, so a poll past it still sends once. Without the flag and
        without -WaitDeadline nothing changes.
+
+    8. Access gate (read-only session): straight after each latch gate -- before the first attempt,
+       each throttled retry, the claims retry and the token-rejected retry -- it asks
+       Test-OPIMWriteRequest whether the request is a write (any method but GET) and throws
+       ReadOnlySession (New-OPIMReadOnlySessionError), sending nothing, when it is one and the auth
+       state's Access is not exactly 'ReadWrite'. A state without Access, or no state, counts as
+       read-only, so the gate fails closed; a GET is always sent. A sign-in during a retry that leaves
+       the session read-only therefore stops the retry of a write. The gate stands outside the try
+       that sends and returns after its throw, as the session gate does.
 
     .PARAMETER Method
     HTTP method for the Graph request. Defaults to GET.
@@ -495,6 +504,17 @@ function Invoke-OPIMGraphRequest {
                 throw (New-OPIMSignInRefusedError -Command $SignInRefusal)
                 return
             }
+            # SEC (read-only session): never a write on a session signed in read-only. After the session
+            # and latch gates, so their refusals are still reported as themselves, and outside the try
+            # (whose catch would convert the refusal); before every attempt, throttled retries included.
+            # Test-OPIMWriteRequest owns what a write is (any method but GET), and only an Access of
+            # exactly 'ReadWrite' may send one: a state without Access, or no state, counts as read-only,
+            # so this fails closed. Nothing is sent. The return is load-bearing, as after each gate above.
+            if ((Test-OPIMWriteRequest -Method $SingleMethod -Uri $SingleUri -Transport 'Graph') -and
+                -not ([string]$script:_OPIMAuthState.Access -ceq 'ReadWrite')) {
+                throw (New-OPIMReadOnlySessionError -Method $SingleMethod)
+                return
+            }
             try {
                 return Invoke-MgGraphRequest @InvokeParams
             } catch {
@@ -604,6 +624,13 @@ function Invoke-OPIMGraphRequest {
                 throw (New-OPIMSignInRefusedError -Command $SignInRefusal)
                 return
             }
+            # SEC (read-only session): the access gate again, see the one before the first attempt. The
+            # step-up's sign-in may have left the session read-only, and its retry sends the write again.
+            if ((Test-OPIMWriteRequest -Method $SingleMethod -Uri $SingleUri -Transport 'Graph') -and
+                -not ([string]$script:_OPIMAuthState.Access -ceq 'ReadWrite')) {
+                throw (New-OPIMReadOnlySessionError -Method $SingleMethod)
+                return
+            }
             try {
                 return Invoke-MgGraphRequest @InvokeParams
             } catch {
@@ -644,6 +671,13 @@ function Invoke-OPIMGraphRequest {
             $SignInRefusal = Get-OPIMSignInRefusal
             if ($null -ne $SignInRefusal) {
                 throw (New-OPIMSignInRefusedError -Command $SignInRefusal)
+                return
+            }
+            # SEC (read-only session): the access gate again, see the one before the first attempt. The
+            # new sign-in may have left the session read-only, and the retry sends the write again.
+            if ((Test-OPIMWriteRequest -Method $SingleMethod -Uri $SingleUri -Transport 'Graph') -and
+                -not ([string]$script:_OPIMAuthState.Access -ceq 'ReadWrite')) {
+                throw (New-OPIMReadOnlySessionError -Method $SingleMethod)
                 return
             }
             try {

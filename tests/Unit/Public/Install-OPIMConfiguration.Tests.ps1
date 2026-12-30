@@ -589,10 +589,99 @@ Describe 'Install-OPIMConfiguration' {
             Should -Invoke Get-OPIMCurrentTenantInfo -ModuleName Omnicit.PIM -Times 0 -Scope It
         }
 
-        It 'keeps -Environment the last parameter, after -InputObject, so no position moves' {
+        It 'keeps -Environment after -InputObject and before -ClientId, so no position moves' {
             $Names = @((Get-Command Install-OPIMConfiguration).ScriptBlock.Ast.Body.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
-            $Names[-1] | Should -BeExactly 'Environment'
-            $Names[-2] | Should -BeExactly 'InputObject'
+            $Names[-1] | Should -BeExactly 'ClientId'
+            $Names[-2] | Should -BeExactly 'Environment'
+            $Names[-3] | Should -BeExactly 'InputObject'
+        }
+    }
+
+    Context 'When -ClientId is given' {
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            Mock -ModuleName Omnicit.PIM Test-Path { return $true }  -ParameterFilter { $Path -notlike '*.psd1' }
+            Mock -ModuleName Omnicit.PIM Test-Path { return $false } -ParameterFilter { $Path -like '*.psd1' }
+            Mock -ModuleName Omnicit.PIM Set-Content { $script:writtenContent = $Value }
+        }
+        BeforeEach {
+            $script:writtenContent = $null
+        }
+
+        It 'stores -ClientId' {
+            Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ClientId '11111111-2222-3333-4444-555555555555' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 1 -Exactly -Scope It
+            $script:writtenContent | Should -Match "TenantId\s+=\s+'00000000-0000-0000-0000-000000000001'\r?\n\s+ClientId\s+=\s+'11111111-2222-3333-4444-555555555555'"
+        }
+
+        It 'stores -ClientId in its lower-case D form for <Typed>' -ForEach @(
+            @{ Typed = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE' }
+            @{ Typed = '{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}' }
+            @{ Typed = 'aaaaaaaabbbbccccddddeeeeeeeeeeee' }
+        ) {
+            Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ClientId $Typed -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            $script:writtenContent | Should -MatchExactly "ClientId\s+=\s+'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+        }
+
+        It 'stores the client id after the cloud and before the roles' {
+            $Role = [PSCustomObject]@{ id = 'elig-001'; roleDefinitionId = 'role-def-001'; directoryScopeId = '/' }
+            $Role.PSObject.TypeNames.Insert(0, 'Omnicit.PIM.DirectoryEligibilitySchedule')
+            $Role | Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -Environment USGov -ClientId '11111111-2222-3333-4444-555555555555'
+            $script:writtenContent | Should -Match "Environment\s+=\s+'USGov'\r?\n\s+ClientId\s+=\s+'11111111-2222-3333-4444-555555555555'\r?\n\s+DirectoryRoles\s+=\s+@\('role-def-001\|/'\)"
+        }
+
+        It 'stores no ClientId without -ClientId or for an empty -ClientId' {
+            Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            $script:writtenContent | Should -Not -BeNullOrEmpty
+            $script:writtenContent | Should -Not -Match 'ClientId'
+            $script:writtenContent = $null
+            Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ClientId '' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 0
+            $script:writtenContent | Should -Not -BeNullOrEmpty
+            $script:writtenContent | Should -Not -Match 'ClientId'
+        }
+
+        It 'refuses a non-GUID -ClientId' {
+            # A tenant map that exists, so the refusal is seen to come before it is read and before the
+            # tenant is looked up.
+            Mock -ModuleName Omnicit.PIM Test-Path { return $true } -ParameterFilter { $Path -like '*.psd1' }
+            Mock -ModuleName Omnicit.PIM Import-PowerShellDataFile { return @{} }
+            Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ClientId 'abc' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Errs.Count | Should -Be 1
+            $Errs[0].CategoryInfo.Category | Should -Be 'InvalidArgument'
+            $Errs[0].TargetObject | Should -BeExactly 'abc'
+            $Errs[0].FullyQualifiedErrorId | Should -BeExactly 'Install-OPIMConfiguration'
+            $Errs[0].Exception.Message | Should -BeExactly ("-ClientId 'abc' is not a GUID, so nothing was written. " +
+                "Give the application (client) id of the app registration, for example -ClientId '00000000-0000-0000-0000-000000000000'.")
+            Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 0 -Scope It
+            Should -Invoke New-Item -ModuleName Omnicit.PIM -Times 0 -Scope It
+            Should -Invoke Get-OPIMCurrentTenantInfo -ModuleName Omnicit.PIM -Times 0 -Exactly -Scope It
+            Should -Invoke Import-PowerShellDataFile -ModuleName Omnicit.PIM -Times 0 -Exactly -Scope It
+        }
+
+        It 'refuses a non-GUID -ClientId as a non-terminating error' {
+            $After = $false
+            Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ClientId 'abc' -ErrorAction SilentlyContinue
+            $After = $true
+            $After | Should -BeTrue
+        }
+
+        It 'names the client id in a verbose line' {
+            $Verbose = Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ClientId '11111111-2222-3333-4444-555555555555' -Verbose 4>&1 |
+                Where-Object { $_ -is [System.Management.Automation.VerboseRecord] } | ForEach-Object { $_.Message }
+            @($Verbose | Where-Object { $_ -like "Client id for tenant alias 'contoso': 11111111-2222-3333-4444-555555555555 (stored)" }).Count | Should -Be 1
+        }
+
+        It 'names the client id the alias will store in the confirmation' {
+            $Text = Get-WhatIfText { Install-OPIMConfiguration -TenantAlias 'contoso' -TenantId '00000000-0000-0000-0000-000000000001' -TenantMapPath 'TestDrive:\TenantMap.psd1' -ClientId '11111111-2222-3333-4444-555555555555' -WhatIf }
+            $Line = 'What if: Performing the operation "' +
+                "Add alias 'contoso' for tenant 'Mock Tenant' (00000000-0000-0000-0000-000000000001) in cloud 'Global' with client id '11111111-2222-3333-4444-555555555555'" +
+                '" on target "TestDrive:\TenantMap.psd1".'
+            $Text | Should -MatchExactly ([regex]::Escape($Line))
+            Should -Invoke Set-Content -ModuleName Omnicit.PIM -Times 0 -Scope It
         }
     }
 

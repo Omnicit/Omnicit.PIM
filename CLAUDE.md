@@ -176,7 +176,7 @@ The rules every change must keep; the full design is in `docs/development/authen
   sign-in, never a reuse of the old cloud's tokens.
 - **Both sign-ins go through AzAuth's `Get-AzToken`**, called only in `Initialize-OPIMAuth`. The
   module builds no MSAL client and reflects into no `Microsoft.Identity.Client` assembly. The Graph
-  scope list is fixed -- do not change it.
+  scope lists live only in `Get-OPIMGraphScopeSet`; a new or wider scope is the maintainer's decision.
 - **Graph goes through `Invoke-OPIMGraphRequest`, ARM through `Invoke-OPIMArmRequest`.** No other
   code calls `Invoke-MgGraphRequest` or `Invoke-WebRequest`, and nothing calls an Az command.
 - **Every cloud host lives in `Get-OPIMCloudEndpoint`** and nowhere else; an unknown cloud is an

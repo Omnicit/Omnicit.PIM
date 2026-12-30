@@ -5,7 +5,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-No changes to the module since 0.7.3. A preview published from this point differs from 0.7.3 only in documentation, tests or the build.
+Sign in with an app registration of your own, or read-only.
+
+- `Connect-OPIM -ClientId` signs in to Microsoft Graph with an app registration of your own instead
+  of Microsoft Graph Command Line Tools. In a tenant where users may not consent to that app, an
+  administrator consents yours once and the "Approval required" prompt goes away.
+  `Install-OPIMConfiguration` and `Set-OPIMConfiguration` take `-ClientId` to store it with a tenant
+  alias, and `Connect-OPIM -TenantAlias`, `pim` and `unpim` then sign in with it.
+  `Set-OPIMConfiguration -ClientId ''` removes it, and `Get-OPIMConfiguration` returns it as the
+  `ClientId` property. A client id that is not a GUID, given or stored, is refused before any
+  sign-in, and an own client id needs a tenant (`-TenantId`, `-TenantAlias` or a signed-in session).
+  A command that names no client id keeps the client of a session in the same tenant; every new
+  session without one uses Microsoft Graph Command Line Tools, as before. Azure Resource Manager
+  signs in as before and needs no permission on your app. A device code sign-in with your own app
+  needs a multitenant app, since AzAuth asks for the code without naming the tenant: with a
+  single-tenant app it waits until Ctrl+C, so the module warns first. To use a single-tenant app,
+  sign in without `-DeviceCode`.
+- An app registration of your own is asked for narrower write permissions: the eligibility
+  schedules as read permissions (`RoleEligibilitySchedule.Read.Directory`,
+  `PrivilegedEligibilitySchedule.Read.AzureADGroup`), since the module only lists them, and the
+  assignment schedules as read and write. The built-in client asks for the same six permissions as
+  before, so a tenant that consented them sees no new prompt. The README lists the delegated
+  permissions to grant for each mode.
+- `Connect-OPIM -ReadOnly` signs in with read permissions only and makes the session read-only: the
+  `Get-` cmdlets list as usual, and every request that would change something, to Microsoft Graph
+  or to Azure, is refused with the new error `ReadOnlySession` before it is sent. An `Enable-` or
+  `Disable-` cmdlet on such a session writes the error and sends nothing. The PIM read permissions
+  of Microsoft Graph need an administrator's consent too, so `-ReadOnly` with the built-in client
+  can still ask for approval.
+- `pim` and `unpim` sign in read-write: on a read-only session they sign in again with the
+  write permissions before they act. `-WhatIf` keeps a read-only session read-only. `Connect-OPIM`
+  without `-ReadOnly` signs in read-write as well, and another mode or another client id than the
+  session's is a new sign-in.
 
 ## [0.7.3] - 2026-12-04
 

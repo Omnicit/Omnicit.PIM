@@ -1520,6 +1520,41 @@ Describe 'Enable-OPIMDirectoryRole' {
         }
     }
 
+    Context 'When the session was signed in read-only' {
+        # End to end through the REAL Graph transport, which no mock in this context answers. On a state
+        # whose Access is Read the transport's access gate refuses the POST before anything is sent (the
+        # tripwire would record a send and fail the file) and throws ReadOnlySession; the cmdlet's catch
+        # writes it as itself -- ConvertTo-PolicyValidationError leaves it alone -- and goes on to the
+        # next role.
+        BeforeAll {
+            Mock -ModuleName Omnicit.PIM Initialize-OPIMAuth {}
+            $RoleA = New-DirectoryPost -Id 'elig-001' -DefinitionId 'role-def-001' -RoleName 'Global Administrator'
+            $RoleB = New-DirectoryPost -Id 'elig-002' -DefinitionId 'role-def-002' -RoleName 'User Administrator'
+            Mock -ModuleName Omnicit.PIM Resolve-OPIMSchedule { if ($Name -like '*elig-001*') { $RoleA } else { $RoleB } }
+            Mock -ModuleName Omnicit.PIM Restore-GraphProperty { }
+            InModuleScope Omnicit.PIM { $script:_OPIMAuthState = @{ ObjectId = 'principal-001'; Access = 'Read' } }
+        }
+        AfterAll {
+            InModuleScope Omnicit.PIM { $script:_OPIMAuthState = $null }
+        }
+
+        It 'writes the activation on a read-only session as a non-terminating ReadOnlySession error and the next item still runs' {
+            $Result = Enable-OPIMDirectoryRole -RoleName 'Global Administrator (elig-001)', 'User Administrator (elig-002)' -ErrorVariable Errs -ErrorAction SilentlyContinue
+            $Result | Should -BeNullOrEmpty
+            $Refused = @($Errs | Where-Object { $_.FullyQualifiedErrorId -ceq 'ReadOnlySession,Enable-OPIMDirectoryRole' })
+            $Refused.Count | Should -Be 2 -Because 'each role is refused on its own, so the second still runs after the first'
+            foreach ($Record in $Refused) {
+                $Record.CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::PermissionDenied)
+                $Record.TargetObject | Should -BeExactly 'POST'
+                $Record.Exception.Message | Should -BeExactly ('The session was signed in read-only, so the module does not send this POST request. ' +
+                    'Run Connect-OPIM to sign in with write permissions.')
+            }
+            @($Errs | Where-Object FullyQualifiedErrorId -Like 'RoleAssignmentRequestPolicyValidationFailed*').Count | Should -Be 0
+            Should -Invoke -ModuleName Omnicit.PIM Resolve-OPIMSchedule -Times 2 -Exactly -Scope It
+            Should -Invoke -ModuleName Omnicit.PIM Restore-GraphProperty -Times 0 -Scope It
+        }
+    }
+
     Context 'When the help is read (OPIM-37)' {
         It 'describes in .OUTPUTS a PSCustomObject, what -Wait returns, and no Hashtable' {
             $Outputs = @((Get-Help Enable-OPIMDirectoryRole -Full).returnValues.returnValue.type.name) -join "`n"

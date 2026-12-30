@@ -17,6 +17,10 @@ function Install-OPIMConfiguration {
     An alias also remembers the cloud of its tenant (-Environment), so that Connect-OPIM, pim and
     unpim sign in to it without being told. The cloud is stored only when it is not Global.
 
+    An alias can also remember the application (client) id of your own app registration
+    (-ClientId), so that Connect-OPIM, pim and unpim sign in to Microsoft Graph with that app
+    instead of the default client. The client id is stored only when it is given.
+
     All file operations support -WhatIf and -Confirm.
     .EXAMPLE
     Install-OPIMConfiguration -TenantAlias contoso -TenantId '00000000-0000-0000-0000-000000000000'
@@ -41,6 +45,10 @@ function Install-OPIMConfiguration {
     Install-OPIMConfiguration -TenantAlias contoso -TenantId '<guid>' -Environment USGov
     Store the alias together with its cloud, the US Government (GCC High) cloud. Connect-OPIM,
     pim and unpim then sign in to that cloud for 'contoso' without being told.
+    .EXAMPLE
+    Install-OPIMConfiguration -TenantAlias contoso -TenantId '<guid>' -ClientId '11111111-2222-3333-4444-555555555555'
+    Store the alias together with the application (client) id of your own app registration.
+    Connect-OPIM, pim and unpim then sign in to Microsoft Graph with that app for 'contoso'.
     .PARAMETER TenantAlias
     Short alias for the tenant (e.g. 'contoso'). Used with Enable-OPIMMyRoles -TenantAlias to select the tenant.
     Must not already exist in the TenantMap file. Use Set-OPIMConfiguration to update an existing alias.
@@ -78,6 +86,12 @@ function Install-OPIMConfiguration {
     it also takes that sign-in's tenant (no -TenantId, or the same tenant as the sign-in); the alias
     of any other tenant is 'Global'. Naming -Environment Global stores no cloud, also for the tenant
     of a sovereign sign-in.
+    .PARAMETER ClientId
+    The application (client) id of the app registration the alias signs in to Microsoft Graph with,
+    as a GUID in any of its forms and letter cases; it is stored in its lower-case form
+    (00000000-0000-0000-0000-000000000000). Without -ClientId, or with one that is empty or only
+    white space, no client id is stored and the alias signs in with the default client. A value that is not a GUID writes an
+    error and stores nothing.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]
@@ -95,7 +109,9 @@ function Install-OPIMConfiguration {
         $InputObject,
 
         [ValidateSet('Global', 'USGov', 'USGovDoD', 'China')]
-        [string]$Environment
+        [string]$Environment,
+
+        [string]$ClientId
     )
 
     begin {
@@ -157,6 +173,28 @@ function Install-OPIMConfiguration {
         if ($SeenKeys[$Pillar].Add($SeenKey)) { $StoredKeys[$Pillar].Add($Key) }
     }
     end {
+        # -- Validate -ClientId before anything is read or written --------------
+        # Stored in the lower-case 'D' form, the form the sign-in compares client ids in. A value that
+        # is not a GUID is refused here and nothing is written; an empty or white-space one stores none.
+        $ResolvedClientId = $null
+        if (-not [string]::IsNullOrWhiteSpace($ClientId)) {
+            $ParsedClientId = [guid]::Empty
+            if (-not [guid]::TryParse($ClientId, [ref]$ParsedClientId)) {
+                $Message = "-ClientId '$ClientId' is not a GUID, so nothing was written. " +
+                    "Give the application (client) id of the app registration, for example -ClientId '00000000-0000-0000-0000-000000000000'."
+                $Err = [System.Management.Automation.ErrorRecord]::new(
+                    [System.ArgumentException]::new($Message),
+                    $null,
+                    [System.Management.Automation.ErrorCategory]::InvalidArgument,
+                    $ClientId
+                )
+                $Err.ErrorDetails = [System.Management.Automation.ErrorDetails]::new($Message)
+                $PSCmdlet.WriteError($Err)
+                return
+            }
+            $ResolvedClientId = $ParsedClientId.ToString('D')
+        }
+
         # -- Resolve TenantId from the module's own sign-in when not supplied ---
         # OPIM-45: the tenant of the module's sign-in (its Graph token), never the tenant of a Graph
         # session another Connect-MgGraph started; without a sign-in of the module, refuse.
@@ -230,6 +268,8 @@ function Install-OPIMConfiguration {
         $Entry = [ordered]@{ TenantId = $TenantId }
         # The global cloud is the default and is not written, so only a sovereign alias carries the key.
         if ($ResolvedEnvironment -ne 'Global') { $Entry.Environment = $ResolvedEnvironment }
+        # The default client is not written either, so only an alias with its own app carries the key.
+        if ($ResolvedClientId) { $Entry.ClientId = $ResolvedClientId }
 
         if ($StoredKeys.Directory.Count) { $Entry.DirectoryRoles = @($StoredKeys.Directory) }
         if ($StoredKeys.Group.Count)     { $Entry.EntraIDGroups  = @($StoredKeys.Group)     }
@@ -237,6 +277,7 @@ function Install-OPIMConfiguration {
 
         Write-Verbose "Adding new tenant alias '$TenantAlias' (TenantId: $TenantId)"
         Write-Verbose "Cloud for tenant alias '$TenantAlias': $ResolvedEnvironment$(if ($ResolvedEnvironment -eq 'Global') { ' (not stored)' } else { ' (stored)' })"
+        Write-Verbose "Client id for tenant alias '$TenantAlias': $(if ($ResolvedClientId) { "$ResolvedClientId (stored)" } else { 'the default client (not stored)' })"
         foreach ($RoleKey in 'DirectoryRoles', 'EntraIDGroups', 'AzureRoles') {
             if ($Entry[$RoleKey]) {
                 Write-Information "  $TenantAlias/$RoleKey : Adding $($Entry[$RoleKey].Count) item(s) - $($Entry[$RoleKey] -join ', ')"
@@ -245,7 +286,9 @@ function Install-OPIMConfiguration {
 
         $MapData[$TenantAlias] = $Entry
 
-        if ($PSCmdlet.ShouldProcess($TenantMapPath, "Add alias '$TenantAlias' for tenant '$TenantDisplayName' ($TenantId) in cloud '$ResolvedEnvironment'")) {
+        # The confirmation names the cloud, and the client id when the alias stores one.
+        $ClientIdText = if ($ResolvedClientId) { " with client id '$ResolvedClientId'" } else { '' }
+        if ($PSCmdlet.ShouldProcess($TenantMapPath, "Add alias '$TenantAlias' for tenant '$TenantDisplayName' ($TenantId) in cloud '$ResolvedEnvironment'$ClientIdText")) {
             Export-OPIMTenantMap -MapData $MapData -Path $TenantMapPath
             Write-Information "Added tenant alias '$TenantAlias' in $TenantMapPath"
         }
