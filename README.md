@@ -200,9 +200,9 @@ sign-in after `Disconnect-OPIM` -- is read-write unless `Connect-OPIM -ReadOnly`
 With the built-in client, `-ReadOnly` asks Microsoft Graph Command Line Tools for the read
 permissions listed under [Use your own app registration](#use-your-own-app-registration). Microsoft
 Learn marks every PIM permission of Microsoft Graph as needing an administrator's consent, the read
-ones too, so `-ReadOnly` with the built-in client can still stop at "Approval required" -- possibly
-in a tenant where an administrator consented only the read-write permissions to that app (not
-measured).
+ones too, so `-ReadOnly` with the built-in client can still stop at "Approval required" -- also
+in a tenant where an administrator consented the read-write permissions to that app, since a consent
+covers only the permissions it names.
 An app registration of your own, consented once by an administrator, is what removes the prompt.
 
 ---

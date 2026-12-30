@@ -106,7 +106,7 @@ account" if the browser offers the operator's own account -- and never the opera
 
 ### S.1. Find the build under test and tie it to the branch head
 
-- [ ] **S.1** The newest build in `output/module/Omnicit.PIM/` was made after the branch head was committed.
+- [x] **S.1** The newest build in `output/module/Omnicit.PIM/` was made after the branch head was committed.
 
 ```powershell
 $Built = Get-ChildItem -Path 'output/module/Omnicit.PIM/*/Omnicit.PIM.psd1' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -121,7 +121,8 @@ $Tracked = @(git status --porcelain --untracked-files=no)
 **Expect:** `Built after the branch head was committed: True`; `Tracked changes in the working tree: 0`.
 **Failure looks like:** `False` or a tracked change -- build again before any check below.
 
-Result:
+Result: **passed** (2026-12-30). Branch head `3c2186b`, built version folder `0.8.0`, `Built after the
+branch head was committed: True`, `Tracked changes in the working tree: 0`.
 
 ### Prologue, in every new window
 
@@ -137,7 +138,7 @@ if (-not $T -or -not $U -or -not $App) { throw 'Set OPIM_LIVE_TEST_TENANT, OPIM_
 
 ### 3.1. Sign in with the own client id and activate
 
-- [ ] **3.1** `Connect-OPIM -ClientId` signs the test user in through `opim-s4-client` in the browser, and Usage Summary Reports Reader is activated.
+- [x] **3.1** `Connect-OPIM -ClientId` signs the test user in through `opim-s4-client` in the browser, and Usage Summary Reports Reader is activated.
 
 ```powershell
 Connect-OPIM -TenantId $T -ClientId $App
@@ -159,11 +160,19 @@ first consent, `RoleEligibilitySchedule.ReadWrite.Directory` and
 `PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup`.
 **Failure looks like:** a consent page (the admin consent is missing), `False`, or a wider scope.
 
-Result:
+Result: **passed** (2026-12-30, run by the operator in the browser as the test user). No consent page
+and no sign-in error: the browser path works with the single-tenant `opim-s4-client` (F1 concerns the
+device code only). The three lines `True`. Scope list: `AdministrativeUnit.Read.All email openid
+PrivilegedAssignmentSchedule.Read.AzureADGroup PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup
+PrivilegedEligibilitySchedule.Read.AzureADGroup PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup
+profile RoleAssignmentSchedule.Read.Directory RoleAssignmentSchedule.ReadWrite.Directory
+RoleEligibilitySchedule.Read.Directory RoleEligibilitySchedule.ReadWrite.Directory User.Read` -- the 8
+scopes of the union and the two leftovers of the first consent, as recorded above, plus the OpenID
+scopes; nothing wider. Usage Summary Reports Reader `Activated` at 10:38, ending 11:38.
 
 ### 3.2. Deactivate (at least five minutes after 3.1)
 
-- [ ] **3.2** The activation of 3.1 is deactivated, and nothing else.
+- [x] **3.2** The activation of 3.1 is deactivated, and nothing else.
 
 ```powershell
 Disable-OPIMDirectoryRole -RoleName 'Usage Summary Reports Reader' -Confirm:$false
@@ -174,32 +183,45 @@ Get-OPIMDirectoryRole -Activated
 Center Privacy Reader.
 **Failure looks like:** an error, or Usage Summary Reports Reader still active.
 
-Result:
+Result: **passed** (2026-12-30, after 10:43). `selfDeactivate`, status `Revoked`, for Usage Summary
+Reports Reader at Directory; the active list then held only Message Center Privacy Reader (`Assigned`,
+`Permanent`).
 
-## 5. A change of client id in one session signs in again (C)
+## 5. The session's client is kept, and a change of mode signs in again (C)
 
-- [ ] **5** In the session of check 3, `Connect-OPIM` without `-ClientId` signs in again with the built-in client, and `-ClientId` again switches back.
+- [x] **5** In a fresh window, `Connect-OPIM` for the session's tenant without `-ClientId` keeps `opim-s4-client` and signs in nothing; the same `-ClientId` again signs in nothing; `-ReadOnly` signs in again.
+
+The first run of this check (2026-12-30, in the session of check 3) expected `Connect-OPIM` without
+`-ClientId` to return to the built-in client. That expectation was wrong, not the module: the shipped
+contract (Connect-OPIM help, `-ClientId`) is that a call for the session's tenant without `-ClientId`
+keeps the session's client, like the cloud and the mode; only another tenant or `Disconnect-OPIM`
+returns to the built-in client. That run showed the contract (`... no longer opim-s4-client: False`,
+app name `opim-s4-client`), but whether each call signed in could not be seen: the browser held the
+test user's session and completed every sign-in without a prompt. So the check was run again, reading
+the module's own verbose line instead of the eye.
 
 ```powershell
-Connect-OPIM -TenantId $T
-$Context = Get-MgContext
-"Client after Connect-OPIM without -ClientId is no longer opim-s4-client: $($Context.ClientId -ne $App)"
-"App name of the Graph session: $($Context.AppName)"
-Connect-OPIM -TenantId $T -ClientId $App
-"Client after -ClientId again is opim-s4-client: $((Get-MgContext).ClientId -eq $App)"
+# Fresh window, then the prologue.
+function Test-OPIMCachedCall { param([scriptblock]$Call)
+    [bool](& $Call 4>&1 | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] -and $_.Message -like '*Returning cached auth state*' }) }
+"d1 -ClientId, reused the session: $(Test-OPIMCachedCall { Connect-OPIM -TenantId $T -ClientId $App -Verbose })"
+"d2 no -ClientId, reused the session: $(Test-OPIMCachedCall { Connect-OPIM -TenantId $T -Verbose })"
+"   client is opim-s4-client: $((Get-MgContext).ClientId -eq $App)"
+"d3 -ClientId again, reused the session: $(Test-OPIMCachedCall { Connect-OPIM -TenantId $T -ClientId $App -Verbose })"
+"d4 -ClientId -ReadOnly, reused the session: $(Test-OPIMCachedCall { Connect-OPIM -TenantId $T -ClientId $App -ReadOnly -Verbose })"
+"   access: $(& (Get-Module Omnicit.PIM) { $script:_OPIMAuthState.Access }); test user: $((Get-MgContext).Account -eq $U)"
 ```
 
-**Expect:** both client lines `True`; the app name `Microsoft Graph Command Line Tools` (or empty,
-if the Graph SDK does not read it from the token).
-**Record:** whether each of the two calls opened the browser (a new sign-in) or returned without
-one, and whether the second showed a page at all.
-**Failure looks like:** `False` -- the session kept the earlier client.
+**Expect:** d1 `False` (the first sign-in); d2 `True` and the client `True`; d3 `True`; d4 `False`
+(another mode), access `Read`, test user `True`.
+**Failure looks like:** d2 or d3 `False` (a needless sign-in), or another client after d2.
 
-Result:
+Result: **passed** (2026-12-30, re-run). d1 `False`; d2 `True`, client `opim-s4-client`; d3 `True`; d4
+`False`, access `Read`; the test user and `opim-s4-client` after every call.
 
 ## 2. A read-only session lists everything and writes nothing (B)
 
-- [ ] **2** `Connect-OPIM -ReadOnly -ClientId` lists the three pillars, refuses every activation with `ReadOnlySession`, and nothing is activated.
+- [x] **2** `Connect-OPIM -ReadOnly -ClientId` lists the three pillars, refuses every activation with `ReadOnlySession`, and nothing is activated.
 
 ```powershell
 Disconnect-OPIM
@@ -212,7 +234,7 @@ Enable-OPIMEntraIDGroup -GroupName 'opim-s3-grp' -AccessType Member -Justificati
 Get-OPIMAzureRole | Where-Object { $_.RoleDefinitionDisplayName -eq 'Reader' -and -not $_.ViaGroup } | Select-Object -First 1 | Enable-OPIMAzureRole -Justification 'opim-s4 read-only verification' -Confirm:$false -ErrorAction Continue
 $After = @(Get-OPIMDirectoryRole -Activated) + @(Get-OPIMEntraIDGroup -Activated) + @(Get-OPIMAzureRole -Activated)
 "Active rows before and after: $($Before.Count) and $($After.Count)"
-Enable-OPIMMyRole -WhatIf | Out-Null
+Enable-OPIMMyRole -AllEligibleDirectoryRoles -WhatIf | Out-Null
 "Session still read-only after pim -WhatIf: $((& (Get-Module Omnicit.PIM) { $script:_OPIMAuthState.Access }) -eq 'Read')"
 ```
 
@@ -223,11 +245,19 @@ was signed in read-only, so the module does not send this POST request. ..."); e
 **Failure looks like:** a consent page, a listing that fails with a permission error, an
 activation, or `False`.
 
-Result:
+Result (2026-12-30): no consent page; the scope list as in 3.1; the three eligible tables (three
+directory roles, three groups, two Azure roles, the fixture's names); three errors "The session was
+signed in read-only, so the module does not send this POST request" (two) and "... this PUT request"
+(Azure); `Active rows before and after: 3 and 3`. The first run's pim line named no target, so it
+ended on `NoActivationTargetSpecified` before any sign-in and its `True` showed nothing; the line now
+names `-AllEligibleDirectoryRoles`. Re-run in the fresh window of check 5, after its d4 (read-only):
+`What if: Performing the operation "Activate" on target "all eligible directory roles".`, the session
+reused without a sign-in, access still `Read`; `Get-OPIMDirectoryRole -Activated` then held only
+Message Center Privacy Reader. **Passed.**
 
 ## 4. `pim -TenantAlias` signs in with the stored client id (C)
 
-- [ ] **4** In a fresh window, `pim -TenantAlias` with a tenant map entry that holds `ClientId` signs in through `opim-s4-client`.
+- [x] **4** In a fresh window, `pim -TenantAlias` with a tenant map entry that holds `ClientId` signs in through `opim-s4-client`.
 
 ```powershell
 # Fresh window, then the prologue.
@@ -243,7 +273,9 @@ Remove-Item -Path $Map
 roles); `True`; `Session access: ReadWrite`.
 **Failure looks like:** `False` -- the alias's client id was not used.
 
-Result:
+Result: **passed** (2026-12-30). `The Graph session's client is opim-s4-client: True`,
+`Session access: ReadWrite`; no activation. The browser completed the sign-in without a prompt (the
+test user's browser session from 3.1).
 
 ## Teardown (the operator's go)
 

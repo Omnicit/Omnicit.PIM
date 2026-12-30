@@ -498,7 +498,10 @@ User.Read
   gate in the transports is the guarantee (see **Access mode and client id**).
 - **Every PIM scope needs admin consent, the read ones included** (Microsoft Learn), so
   `Connect-OPIM -ReadOnly` with the built-in client can still meet "Approval required"; an own app
-  registration that an administrator consents once removes it. Not yet measured live.
+  registration that an administrator consents once removes it. Measured live 2026-12-29 (finding F2
+  of `docs/live-verification/feat-client-id-read-only-checklist.md`): with a tenant-wide grant of the
+  six read-write scopes only, the read set ended on "Approval required"; with `opim-s4-client`
+  consented for its own sets, the read-only and the read-write sign-in raised no prompt (2026-12-30).
 - `tests/QA/module.tests.ps1` reads the built-in read and write list from the function in the build
   under test, and `Get-OPIMGraphScopeSet.Tests.ps1` pins the three lists.
 
@@ -551,7 +554,8 @@ User.Read
   not the built-in one -- never on the cached return, never on the silent renewal (which a device
   code session never takes) and never for the ARM request, which names no client id -- and the
   README, the about topic and `Connect-OPIM`'s help say a device code needs a multitenant app. The
-  interactive (system browser) path with an own client id is not measured.
+  interactive (system browser) path with a single-tenant own client id works: measured live
+  2026-12-30 (checks 3.1, 2, 4 and 5 of the checklist above), with no sign-in error.
 - **The stored client id (A12's model).** `Get-OPIMTenantMapClientId` is the single interpreter of a
   tenant map entry's `ClientId` for a sign-in, modelled on `Get-OPIMTenantMapEnvironment`: `$null`
   for the old string form, `$null`, a table without the key or a blank value; the GUID in its
